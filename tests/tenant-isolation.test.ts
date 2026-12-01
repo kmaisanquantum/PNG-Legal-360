@@ -1,0 +1,46 @@
+import { describe, it, expect, beforeAll } from "vitest";
+import { prisma, withTenant } from "../src/lib/tenant-db";
+import { randomUUID } from "crypto";
+
+const A = randomUUID(), B = randomUUID();
+const uA = randomUUID(), uB = randomUUID();
+
+beforeAll(async () => {
+  // Seed via a tenant-less admin path: Tenant and User tables have no RLS.
+  await prisma.tenant.createMany({ data: [
+    { id: A, name: "Firm A", slug: `a-${A}` }, { id: B, name: "Firm B", slug: `b-${B}` } ] });
+  await prisma.user.createMany({ data: [
+    { id: uA, email: `${uA}@a.pg`, name: "A", passwordHash: "x" },
+    { id: uB, email: `${uB}@b.pg`, name: "B", passwordHash: "x" } ] });
+  await withTenant(A, (tx) => tx.membership.create({ data: { tenantId: A, userId: uA, role: "PARTNER" } }));
+  await withTenant(B, (tx) => tx.membership.create({ data: { tenantId: B, userId: uB, role: "LAWYER" } }));
+});
+
+describe("tenant isolation (RLS)", () => {
+  it("tenant A sees only its own memberships", async () => {
+    const rows = await withTenant(A, (tx) => tx.membership.findMany());
+    expect(rows.every((r) => r.tenantId === A)).toBe(true);
+    expect(rows.length).toBe(1);
+  });
+  it("no tenant context returns zero rows", async () => {
+    expect(await prisma.membership.findMany()).toHaveLength(0);
+  });
+  it("cannot insert a row for another tenant", async () => {
+    await expect(withTenant(A, (tx) =>
+      tx.membership.create({ data: { tenantId: B, userId: uA, role: "ADMIN" } }))).rejects.toThrow();
+  });
+  it("cannot update or delete another tenant's rows", async () => {
+    const u = await withTenant(A, (tx) => tx.membership.updateMany({ where: { tenantId: B }, data: { role: "ADMIN" } }));
+    expect(u.count).toBe(0);
+    const d = await withTenant(A, (tx) => tx.membership.deleteMany({ where: { tenantId: B } }));
+    expect(d.count).toBe(0);
+  });
+  it("audit log is append-only", async () => {
+    await withTenant(A, (tx) => tx.auditLog.create({ data: { tenantId: A, action: "TEST", entity: "x" } }));
+    await expect(withTenant(A, (tx) => tx.$executeRaw`UPDATE "AuditLog" SET action='X'`)).rejects.toThrow();
+    await expect(withTenant(A, (tx) => tx.$executeRaw`DELETE FROM "AuditLog"`)).rejects.toThrow();
+  });
+  it("rejects malformed tenant ids", async () => {
+    await expect(withTenant("1'; DROP TABLE x;--", async () => 1)).rejects.toThrow();
+  });
+});

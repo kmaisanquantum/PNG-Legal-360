@@ -1,0 +1,18 @@
+{
+  "name": "deepslegal360",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DeepsLegal360 by Deeps Systems, Papua New Guinea",
+  "scripts": {
+    "db:migrate": "prisma migrate dev",
+    "db:rls": "psql \"$MIGRATE_DATABASE_URL\" -f prisma/sql/001_rls.sql",
+    "test": "vitest run"
+  },
+  "dependencies": { "@prisma/client": "^5.22.0" },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "prisma": "^5.22.0",
+    "typescript": "^5.5.0",
+    "vitest": "^2.1.0"
+  }
+}
