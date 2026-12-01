@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+
+FROM node:20-bookworm-slim AS build
+WORKDIR /app
+ENV NODE_ENV=development PRISMA_HIDE_UPDATE_MESSAGE=1
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY prisma ./prisma
+COPY src ./src
+COPY tsconfig.json tsconfig.build.json ./
+# prisma generate needs a datasource URL but not a live database.
+ENV DATABASE_URL="postgresql://build:build@localhost:5432/build"
+RUN npx --no-install prisma generate && npx --no-install tsc -p tsconfig.build.json
+
+FROM node:20-bookworm-slim AS runtime
+WORKDIR /app
+ENV NODE_ENV=production PRISMA_HIDE_UPDATE_MESSAGE=1 PORT=3000
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends postgresql-client ca-certificates openssl \
+ && rm -rf /var/lib/apt/lists/*
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+COPY prisma ./prisma
+COPY public ./public
+COPY scripts ./scripts
+COPY --from=build /app/dist ./dist
+# Needed only for `prisma generate`; cleared so a missing DATABASE_URL fails loudly at boot.
+ENV DATABASE_URL="postgresql://build:build@localhost:5432/build"
+RUN npx --no-install prisma generate \
+ && chmod +x scripts/*.sh \
+ && chown -R node:node /app
+ENV DATABASE_URL=""
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=5 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["./scripts/entrypoint.sh"]

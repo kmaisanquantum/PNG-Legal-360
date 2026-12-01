@@ -3,28 +3,130 @@
 Multi-tenant legal practice management and billing SaaS for PNG law firms.
 
 ## Status
-Phase 1 foundation only: tenancy, roles, audit log, RLS. **Not yet run against a database. Tests are unverified until you run them.**
 
-## Setup
-1. `cp .env.example .env` and fill in values (never commit `.env`).
-2. Create two Postgres roles: `migrator` (owns tables) and `app_user` (non-superuser, non-owner; RLS is bypassed by superusers/owners).
-3. `npm install`
-4. `npm run db:migrate` (Prisma creates tables, using MIGRATE_DATABASE_URL)
-5. `npm run db:rls` (applies `prisma/sql/001_rls.sql`; run after step 4)
-6. `npm test`
+Phase 1 foundation, made deployable. What exists today:
+
+- Prisma schema for `Tenant`, `User`, `Membership`, `AuditLog`.
+- PostgreSQL row-level security (RLS) per tenant and an append-only audit log
+  enforced by trigger.
+- A Fastify JSON API and a dependency-free web dashboard to exercise it.
+- Docker image, Compose stack, idempotent database bootstrap, and a Coolify
+  deployment guide.
+
+Not built yet: user authentication and MFA, clients, matters, case files, court
+diary, billing, trust accounting, documents, client portal, AI. See
+[Roadmap](#roadmap).
+
+> Phase 1 has no user login. The API is gated by a single `ADMIN_TOKEN`. Read
+> [Security limitations](DEPLOYMENT.md#11-security-limitations) before storing
+> any real data.
+
+## Architecture
+
+```
+public/            dashboard (vanilla HTML/CSS/JS, no build step)
+src/server.ts      Fastify app, auth hook, static files, error handling
+src/routes/api.ts  JSON API
+src/lib/           config, constant-time token check, tenant-scoped Prisma
+prisma/schema.prisma  data model
+prisma/migrations/    baseline migration (generated from the schema)
+prisma/sql/001_rls.sql   RLS policies, grants, audit-immutability trigger
+scripts/          init-db.sh (role + migrate + RLS + seed), entrypoint.sh
+Dockerfile        multi-stage production image
+docker-compose.yml  app + PostgreSQL stack used by Coolify
+```
+
+Two database roles keep RLS meaningful: `migrator` owns the schema and runs
+migrations; `app_user` is a non-owner, non-superuser and is what the API uses.
+Every tenant-scoped request runs in a transaction that sets `app.tenant_id`;
+RLS filters rows and rejects cross-tenant writes.
+
+## API
+
+All routes except `/api/health` require `Authorization: Bearer <ADMIN_TOKEN>`.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | Liveness plus database check |
+| GET | `/api/tenants` | List firms |
+| POST | `/api/tenants` | Create a firm |
+| GET | `/api/tenants/:id` | Firm details and counts |
+| GET | `/api/tenants/:id/members` | Members (RLS scoped) |
+| POST | `/api/tenants/:id/members` | Add a member |
+| GET | `/api/tenants/:id/audit` | Latest 100 audit entries (RLS scoped) |
+| POST | `/api/tenants/:id/audit` | Append an audit entry |
+| GET | `/api/users` | List users (never returns password hashes) |
+
+## Run locally with Docker
+
+```bash
+cp .env.example .env          # set POSTGRES_PASSWORD, APP_DB_PASSWORD, ADMIN_TOKEN
+docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+```
+
+Open <http://localhost:3000> and paste your `ADMIN_TOKEN`.
+
+On first boot the app waits for PostgreSQL, creates `app_user`, applies
+migrations and RLS, and (when `SEED_DEMO=true`) creates a demo firm. The
+bootstrap is idempotent, so restarts are safe.
+
+Stop with `docker compose down`; add `-v` to delete the database volume.
+
+## Run locally without Docker
+
+Requires Node 20+ and PostgreSQL 16.
+
+```bash
+cp .env.example .env          # set the URLs and secrets
+npm install
+npm run db:generate
+npm run db:setup              # role + migrate + RLS + seed (uses MIGRATE_DATABASE_URL)
+npm run dev                   # http://localhost:3000
+```
+
+`npm run db:setup` expects the database and the `migrator` role to already
+exist. Create them with:
+
+```sql
+CREATE ROLE migrator LOGIN PASSWORD '...' CREATEDB;
+CREATE DATABASE deepslegal OWNER migrator;
+```
+
+## Tests
+
+The suite runs real SQL against PostgreSQL; it does not mock the database.
+
+```bash
+DATABASE_URL="postgresql://app_user:<password>@localhost:5432/deepslegal" npm test
+```
+
+It verifies tenant isolation, rejected cross-tenant writes, the append-only
+audit trigger, and tenant-id validation.
+
+## Deploy
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for a step-by-step Vultr + Coolify runbook
+(firewall ports, DNS, secrets, Compose deployment, backups, troubleshooting).
 
 ## Roadmap
-1. Core legal practice: auth (+MFA), tenancy, clients, lawyers, matters, case files, court diary
-2. SUCCESS-baseline billing: time, attendance, rates, disbursements, draft/final bills, retainers, pro bono, tax-exempt billing, trust accounting, receipts, offsets
-3. Advanced operations: documents, workflows, client portal, email, calendar, reporting
-4. AI and integrations: AI assistant, document intelligence, e-signatures, APIs, payments
-5. Commercial SaaS: subscriptions, onboarding, pricing, usage limits, support, analytics
+
+1. Core legal practice: auth (+MFA), tenancy, clients, lawyers, matters, case
+   files, court diary
+2. SUCCESS-baseline billing: time, attendance, rates, disbursements,
+   draft/final bills, retainers, pro bono, tax-exempt billing, trust accounting,
+   receipts, offsets
+3. Advanced operations: documents, workflows, client portal, email, calendar,
+   reporting
+4. AI and integrations: AI assistant, document intelligence, e-signatures, APIs,
+   payments
+5. Commercial SaaS: subscriptions, onboarding, pricing, usage limits, support,
+   analytics
 
 ## Design rules
-- Money as integer toea; GST, trust and court rules are tenant-configurable and need validation by qualified PNG legal and accounting professionals.
-- Trust ledgers are append-only; corrections via reversing entries; maker-checker approvals.
+
+- Money as integer toea; GST, trust and court rules are tenant-configurable and
+  need validation by qualified PNG legal and accounting professionals.
+- Trust ledgers are append-only; corrections via reversing entries;
+  maker-checker approvals.
 - AI output is draft only, for review by a lawyer; no invented authorities.
 - Original implementation; no Kumulsoft code, branding or UI.
-
-## Known limitations
-No auth, UI, clients, matters or billing yet. No backups or deployment docs yet.
