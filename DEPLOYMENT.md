@@ -166,6 +166,11 @@ This deploys the app and its database together with either one click.
 
 ### Option B — Coolify-managed PostgreSQL + application
 
+> **An Application (Dockerfile) resource does not include a database.** If you
+> created an *Application* and the deploy fails with
+> `missing required environment variables: MIGRATE_DATABASE_URL ...`, this is
+> the option to follow: add a PostgreSQL resource, then point the app at it.
+
 Use this if you want Coolify to manage the database lifecycle and backups
 separately.
 
@@ -299,6 +304,8 @@ API a plain start command.
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Deployment fails at compose parse | Missing required env var | Set `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `ADMIN_TOKEN` |
+| `missing required environment variables: MIGRATE_DATABASE_URL ...` | You deployed an **Application (Dockerfile)** resource, which has no database | Add a PostgreSQL resource and set `DATABASE_URL` + `MIGRATE_DATABASE_URL` (Option B), or deploy `docker-compose.yml` as a **Docker Compose** resource (Option A) |
+| `Coolify warns the healthcheck needs curl or wget` | Runtime image had no HTTP client | Fixed: the image now installs `curl`; redeploy |
 | App restarts with `Missing required environment variable` | A required var is empty | Check all three secrets are set at runtime scope |
 | `password authentication failed for user "app_user"` | Role password out of sync | Restart the app; the entrypoint runs `ALTER ROLE` |
 | API returns 500 `permission denied for table` | RLS grants not applied | Redeploy; check `[init-db] applying row-level security` in logs |
