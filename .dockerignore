@@ -1,0 +1,12 @@
+.git
+.gitignore
+.agent_tmp
+node_modules
+dist
+coverage
+tests
+*.md
+.env
+.env.*
+!.env.example
+npm-debug.log*
