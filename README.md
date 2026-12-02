@@ -89,10 +89,24 @@ docker run -d --name deepslegal -p 3000:3000 \
 ```
 
 Mount `/var/lib/postgresql/data` or the database is recreated on every
-container start. Turn off rolling updates when you deploy this way, because a
-second container cannot open the same data directory while the first holds its
-lock. This mode is convenient for a small firm or an evaluation; the Compose
-stack keeps the database separate and is the better production choice.
+container start. The cluster itself lives in the `/var/lib/postgresql/data/pg`
+subdirectory (a mount point that already contains files is rejected by
+`initdb`), and the generated `app_user` password is kept in
+`/var/lib/postgresql/data/.app_db_password`.
+
+The image starts as root only so it can take ownership of the data volume; the
+entrypoint then drops privileges with `gosu` to the unprivileged `node` user
+before it initialises PostgreSQL and starts the API. Nothing long-running (the
+API, PostgreSQL, or the healthcheck) runs as root. If the volume already exists
+and is owned by root — for example one created by an older image — it is
+`chown`ed to `node` (uid 1000) on startup automatically, so no manual `chown`
+is needed. If you use a bind mount that cannot be `chown`ed, do
+`chown -R 1000:1000 <host-dir>` yourself.
+
+Turn off rolling updates when you deploy this way, because a second container
+cannot open the same data directory while the first holds its lock. This mode
+is convenient for a small firm or an evaluation; the Compose stack keeps the
+database separate and is the better production choice.
 
 ## Run locally without Docker
 

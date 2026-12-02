@@ -60,11 +60,14 @@ publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
   only by `ADMIN_TOKEN`. Do not expose it publicly.
 - **`EMBEDDED_DB=true` runs PostgreSQL inside the app container.** The cluster
   lives in `$PGDATA` (default `/var/lib/postgresql/data/pg`, a subdirectory so
-  `initdb` sees an empty target), the generated `app_user` password is stored
-  in `/var/lib/postgresql/data/.app_db_password`, and the mount point must be
-  writable by uid 1000. The container still runs as `node`, never root.
-  Rolling updates must be disabled: two containers cannot share one PGDATA
-  because PostgreSQL locks the data directory.
+  `initdb` sees an empty target) and the generated `app_user` password is stored
+  in `/var/lib/postgresql/data/.app_db_password`.
+- **Root is only a bootstrap step, never a running process.** The image no
+  longer sets `USER node`; the entrypoint starts as root solely to `chown` a
+  pre-existing, root-owned data volume to `node`, then immediately re-execs
+  itself via `gosu node`. PostgreSQL and the API always run as `node`; no
+  long-running process (and the healthcheck, which runs `gosu node curl`) runs
+  as root. The image installs `gosu` for this.
 
 ## Migrations
 

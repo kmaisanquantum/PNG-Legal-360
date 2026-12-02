@@ -1,13 +1,39 @@
 #!/bin/sh
 set -eu
 
-EMBEDDED_DB="${EMBEDDED_DB:-false}"
+# EMBEDDED_DB accepts true/1/yes, case-insensitively.
+EMBEDDED_DB="$(printf '%s' "${EMBEDDED_DB:-false}" | tr '[:upper:]' '[:lower:]')"
+case "$EMBEDDED_DB" in
+  1|true|yes) EMBEDDED_DB=true ;;
+  *) EMBEDDED_DB=false ;;
+esac
+export EMBEDDED_DB
+
 PGDATA_ROOT="${PGDATA_ROOT:-/var/lib/postgresql/data}"
 PGDATA="${PGDATA:-$PGDATA_ROOT/pg}"
 DB_PORT="${PGPORT:-5432}"
 DB_NAME="${POSTGRES_DB:-deepslegal}"
 APP_DB_USER="${APP_DB_USER:-app_user}"
 PGBIN=""
+
+# The container starts as root only so a pre-existing, root-owned data volume
+# (for example one created by an older image) can be made writable. It then
+# immediately drops to the unprivileged node user; no long-running process
+# (PostgreSQL or Node) runs as root.
+if [ "$(id -u)" = "0" ]; then
+  NODE_UID="$(id -u node)"
+  if [ "$EMBEDDED_DB" = "true" ]; then
+    echo "[entrypoint] started as root: preparing $PGDATA_ROOT for embedded PostgreSQL"
+    mkdir -p "$PGDATA_ROOT"
+    if [ "$(stat -c '%u' "$PGDATA_ROOT" 2>/dev/null || echo '')" != "$NODE_UID" ]; then
+      echo "[entrypoint] fixing ownership of $PGDATA_ROOT -> node (uid $NODE_UID)"
+      chown -R node:node "$PGDATA_ROOT" 2>/dev/null \
+        || echo "[entrypoint] warning: could not chown $PGDATA_ROOT (will retry as node)" >&2
+    fi
+  fi
+  echo "[entrypoint] dropping privileges to node"
+  exec gosu node "$0" "$@"
+fi
 
 if [ "$EMBEDDED_DB" = "true" ]; then
   # Single-container mode: run PostgreSQL inside this container. Use a volume
@@ -18,12 +44,15 @@ if [ "$EMBEDDED_DB" = "true" ]; then
   fi
   PGBIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)"
   [ -n "$PGBIN" ] || { echo "[entrypoint] embedded PostgreSQL binaries not found" >&2; exit 1; }
-  mkdir -p "$PGDATA"
-  [ -w "$PGDATA" ] || {
+  mkdir -p "$PGDATA" 2>/dev/null || true
+  if [ ! -d "$PGDATA" ] || [ ! -w "$PGDATA" ]; then
     echo "[entrypoint] $PGDATA is not writable by uid $(id -u)." >&2
-    echo "[entrypoint] Mount a Docker volume at $PGDATA_ROOT, or chown a bind mount to 1000:1000." >&2
+    echo "[entrypoint] The volume mounted at $PGDATA_ROOT must be writable by uid 1000 (node)." >&2
+    echo "[entrypoint] A root-owned volume is chowned automatically on startup, so this means the" >&2
+    echo "[entrypoint] mount is read-only or on a filesystem that ignores chown. Fix it by deleting" >&2
+    echo "[entrypoint] and recreating the volume, or chowning a bind mount to 1000:1000." >&2
     exit 1
-  }
+  fi
 
   PASSFILE="$PGDATA_ROOT/.app_db_password"
   if [ -n "${APP_DB_PASSWORD:-}" ]; then
