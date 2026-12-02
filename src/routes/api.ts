@@ -18,11 +18,17 @@ function serializeAudit<T extends { id: bigint }>(row: T) {
 }
 
 export async function registerApi(app: FastifyInstance) {
-  app.get("/api/health", async (_request, reply) => {
+  app.get("/api/health", async (request, reply) => {
+    // Health must prove the app_user can actually read tenant data, not just
+    // that the socket is open. `SELECT 1` succeeds even with zero table grants,
+    // which masked a 500 on /api/tenants in production.
     try {
-      await prisma.$queryRaw`SELECT 1`;
-      return { status: "ok", db: "ok" };
-    } catch {
+      const [{ count }] = await prisma.$queryRaw<{ count: bigint }[]>`
+        SELECT count(*)::bigint AS count FROM "Tenant"`;
+      return { status: "ok", db: "ok", tenants: Number(count) };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      request.log.error({ err: message }, "health check failed");
       return reply.code(503).send({ status: "degraded", db: "unreachable" });
     }
   });
