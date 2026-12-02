@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: deepslegal
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MIGRATE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/deepslegal?schema=public
+      DATABASE_URL: postgresql://app_user:app_password@localhost:5432/deepslegal?schema=public
+      APP_DB_USER: app_user
+      APP_DB_PASSWORD: app_password
+      ADMIN_TOKEN: ci-platform-token
+      PLATFORM_ADMIN_TOKEN: ci-platform-token
+      SESSION_SECRET: ci-session-secret-32-characters-minimum
+      AI_PROVIDER: mock
+      PAYMENT_WEBHOOK_SECRET: ci-payment-secret
+      ESIGNATURE_WEBHOOK_SECRET: ci-esign-secret
+      SEED_DEMO: "false"
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Create the non-owner application role
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -d deepslegal -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE app_user LOGIN PASSWORD 'app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
+      - name: Apply migrations as the schema owner
+        run: DATABASE_URL="$MIGRATE_DATABASE_URL" npx prisma migrate deploy
+      - name: Apply row-level security
+        run: |
+          for f in prisma/sql/*.sql; do
+            psql "${MIGRATE_DATABASE_URL%%\?*}" -v ON_ERROR_STOP=1 -v app_user=app_user -f "$f"
+          done
+      - run: npm test
+      - run: npm run build

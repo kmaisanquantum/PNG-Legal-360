@@ -71,6 +71,10 @@ export const config = {
   },
 
   seedDemo: bool("SEED_DEMO", false),
+
+  onboardingToken: optional("ONBOARDING_TOKEN"),
+  trialDays: Number(process.env.TRIAL_DAYS ?? 14),
+  defaultGstRateBps: Number(process.env.DEFAULT_GST_RATE_BPS ?? 1000),
 };
 
 export type AppConfig = typeof config;

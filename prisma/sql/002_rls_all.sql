@@ -155,6 +155,30 @@ $$;
 REVOKE ALL ON FUNCTION app_api_key_tenant(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app_api_key_tenant(text) TO :"app_user";
 
+CREATE OR REPLACE FUNCTION app_payment_intent_tenant(p_ref text)
+RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT "tenantId" FROM "PaymentIntent" WHERE "reference" = p_ref LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION app_payment_intent_tenant(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_payment_intent_tenant(text) TO :"app_user";
+
+CREATE OR REPLACE FUNCTION app_signature_request_tenant(p_id uuid)
+RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT "tenantId" FROM "SignatureRequest" WHERE id = p_id LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION app_signature_request_tenant(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_signature_request_tenant(uuid) TO :"app_user";
+
+CREATE OR REPLACE FUNCTION app_impersonation_tenant(p_id uuid)
+RETURNS uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT "tenantId" FROM "ImpersonationSession" WHERE id = p_id LIMIT 1
+$$;
+REVOKE ALL ON FUNCTION app_impersonation_tenant(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_impersonation_tenant(uuid) TO :"app_user";
+
 -- Resolve a user's own memberships before a tenant context exists (login).
 CREATE OR REPLACE FUNCTION app_user_memberships(uid uuid)
 RETURNS TABLE ("tenantId" uuid, role "Role", active boolean)

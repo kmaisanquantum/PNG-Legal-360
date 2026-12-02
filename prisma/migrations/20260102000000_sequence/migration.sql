@@ -1,5 +1,5 @@
 -- DropIndex
-DROP INDEX "casefile_name_idx";
+DROP INDEX IF EXISTS "casefile_name_idx";
 
 -- AlterTable
 ALTER TABLE "Tenant" ALTER COLUMN "updatedAt" DROP DEFAULT;

@@ -9,7 +9,7 @@ import fastifySwaggerUi from "@fastify/swagger-ui";
 import { config } from "./lib/config";
 import { bearerToken, resolveApiKey, resolveAuthToken } from "./lib/auth";
 import { HttpError } from "./lib/errors";
-import { Prisma, prisma } from "./lib/tenant-db";
+import { Prisma, prisma, withTenant } from "./lib/tenant-db";
 import { registerApi } from "./routes";
 
 const PUBLIC_PREFIXES = [
@@ -20,9 +20,11 @@ const PUBLIC_PREFIXES = [
   "/api/onboarding",
   "/api/plans",
   "/api/platform",
+  "/api/integrations/payments/webhook",
   "/api/integrations/payments/webhook/",
   "/api/integrations/signatures/webhook",
   "/api/files/signed",
+  "/api/documents/signed",
   "/api/docs",
   "/api/openapi.json",
 ];
@@ -91,6 +93,17 @@ export function buildServer() {
     if (!auth) return reply.code(401).send({ error: "Unauthorized" });
     if (auth.tenant.status !== "ACTIVE") {
       return reply.code(403).send({ error: "Firm account suspended" });
+    }
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && !url.startsWith("/api/auth/") && !url.startsWith("/api/subscription") && !url.startsWith("/api/support")) {
+      const subscription = await withTenant(auth.tenantId, (tx) =>
+        tx.subscription.findFirst({ where: { tenantId: auth.tenantId }, orderBy: { createdAt: "desc" } })
+      );
+      if (subscription?.status === "TRIAL" && subscription.trialEndsAt && subscription.trialEndsAt < new Date()) {
+        return reply.code(402).send({ error: "Trial has expired. Choose a plan to continue.", code: "TRIAL_EXPIRED" });
+      }
+      if (subscription?.status === "SUSPENDED" || subscription?.status === "CANCELLED") {
+        return reply.code(403).send({ error: "Subscription is not active", code: "SUBSCRIPTION_INACTIVE" });
+      }
     }
     request.auth = auth;
   });

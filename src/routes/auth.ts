@@ -21,11 +21,12 @@ import { generateTotpSecret, otpauthUrl, verifyTotp } from "../lib/totp";
 import { sendEmail } from "../lib/mailer";
 import { writeAudit } from "../lib/audit";
 
+const emptyToUndefined = (value: unknown) => (value === "" ? undefined : value);
 const loginSchema = z.object({
   email: zEmail,
   password: z.string().min(1).max(200),
-  tenantSlug: z.string().trim().min(1).max(80).optional(),
-  totp: z.string().trim().max(10).optional(),
+  tenantSlug: z.preprocess(emptyToUndefined, z.string().trim().min(1).max(80).optional()),
+  totp: z.preprocess(emptyToUndefined, z.string().trim().max(10).optional()),
 });
 
 const resetRequestSchema = z.object({ email: zEmail });

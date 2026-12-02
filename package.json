@@ -11,7 +11,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:rls": "psql \"$MIGRATE_DATABASE_URL\" -v ON_ERROR_STOP=1 -v app_user=\"${APP_DB_USER:-app_user}\" -f prisma/sql/001_rls.sql",
+    "db:rls": "for f in prisma/sql/*.sql; do psql \"$MIGRATE_DATABASE_URL\" -v ON_ERROR_STOP=1 -v app_user=\"${APP_DB_USER:-app_user}\" -f \"$f\" || exit 1; done",
     "db:init": "sh scripts/init-db.sh",
     "db:seed": "node prisma/seed.mjs",
     "test": "vitest run",

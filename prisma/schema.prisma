@@ -297,6 +297,7 @@ enum SupportTicketStatus {
 
 enum ImpersonationStatus {
   REQUESTED
+  CONSENTED
   ACTIVE
   ENDED
   DENIED
@@ -1044,6 +1045,7 @@ model WorkflowInstance {
   entityId     String         @db.Uuid
   status       WorkflowStatus @default(PENDING)
   currentStep  Int            @default(0)
+  context      Json           @default("{}")
   initiatedBy  String?        @db.Uuid
   dueAt        DateTime?
   completedAt  DateTime?
@@ -1108,6 +1110,7 @@ model Enquiry {
   id          String        @id @default(uuid()) @db.Uuid
   tenantId    String        @db.Uuid
   clientId    String        @db.Uuid
+  matterId    String?       @db.Uuid
   userId      String?       @db.Uuid
   subject     String
   body        String
@@ -1334,9 +1337,56 @@ model ImpersonationSession {
   consentReference String?
   consentGrantedAt DateTime?
   reason           String
+  sessionId        String?             @db.Uuid
   startedAt        DateTime?
   endedAt          DateTime?
   createdAt        DateTime            @default(now())
 
   @@index([tenantId])
+}
+
+enum PaymentIntentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+enum CourtFilingStatus {
+  QUEUED
+  SUBMITTED
+  ACCEPTED
+  REJECTED
+}
+
+model PaymentIntent {
+  id          String              @id @default(uuid()) @db.Uuid
+  tenantId    String              @db.Uuid
+  invoiceId   String              @db.Uuid
+  amountToea  Int
+  provider    String              @default("stub")
+  reference   String              @unique
+  status      PaymentIntentStatus @default(PENDING)
+  createdBy   String?             @db.Uuid
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@index([tenantId, invoiceId])
+}
+
+model CourtFiling {
+  id          String            @id @default(uuid()) @db.Uuid
+  tenantId    String            @db.Uuid
+  matterId    String            @db.Uuid
+  courtId     String?           @db.Uuid
+  documentId  String?           @db.Uuid
+  title       String
+  status      CourtFilingStatus @default(QUEUED)
+  externalRef String?
+  payload     Json              @default("{}")
+  createdBy   String?           @db.Uuid
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([tenantId, matterId])
 }

@@ -1,7 +1,8 @@
 # AGENTS.md — DeepsLegal360
 
-Multi-tenant legal practice management and billing for PNG law firms.
-TypeScript + Prisma + PostgreSQL, deployed as Docker Compose on Coolify.
+Multi-tenant legal practice management, billing and trust accounting for Papua
+New Guinea law firms. TypeScript + Fastify + Prisma + PostgreSQL. Vanilla
+HTML/CSS/JS frontend. Deployed with Docker Compose on Coolify.
 
 ## Commands
 
@@ -13,9 +14,12 @@ TypeScript + Prisma + PostgreSQL, deployed as Docker Compose on Coolify.
 | `npm start` | Runs the compiled server (`dist/server.js`) |
 | `npm test` | Vitest; **requires a live PostgreSQL** and `DATABASE_URL` for `app_user` |
 | `npm run db:generate` | Regenerate Prisma client |
-| `npm run db:setup` | Idempotent: create `app_user`, migrate, apply RLS, seed |
+| `npm run db:setup` | Idempotent: create roles, migrate, apply RLS, seed |
+| `npm run db:seed` | Seed the PNG demo firm (idempotent) |
 | `npm run db:migrate` | `prisma migrate dev` (development only) |
-| `npm run db:rls` | Apply `prisma/sql/001_rls.sql` |
+| `npm run db:rls` | Apply every `prisma/sql/*.sql` file |
+| `sh scripts/backup.sh` | Custom-format `pg_dump` + checksum + retention |
+| `sh scripts/restore.sh <dump>` | Restore, then re-apply RLS (`RESTORE_CONFIRM=yes`) |
 
 Docker: `docker compose -f docker-compose.yml -f docker-compose.local.yml up --build`
 publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
@@ -23,78 +27,95 @@ publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
 
 ## Layout
 
-- `src/server.ts` — Fastify setup: bearer-token hook, static files, error and
-  404 handlers, graceful shutdown.
-- `src/routes/api.ts` — JSON API. Tenant-scoped routes use `withTenant`.
-- `src/lib/tenant-db.ts` — Prisma client plus `withTenant(tenantId, fn)`, which
-  opens a transaction and sets `app.tenant_id`.
-- `src/lib/config.ts` — reads and validates env (`DATABASE_URL`, `ADMIN_TOKEN`).
-- `prisma/schema.prisma` — `Tenant`, `User`, `Membership`, `AuditLog`.
-- `prisma/sql/001_rls.sql` — grants, RLS policies, append-only audit trigger.
-- `scripts/init-db.sh` — role bootstrap + migrations + RLS + optional seed.
-- `scripts/entrypoint.sh` — wait for DB, run init, exec the server.
-- `public/` — dashboard served by Fastify; no bundler.
+- `src/server.ts` — Fastify bootstrap: security headers, CORS, rate limit,
+  static files, error/404 handlers, graceful shutdown.
+- `src/routes/auth.ts` — login, sessions, TOTP, password reset, lockout.
+- `src/routes/*.ts` — clients, matters, billing, trust, diary, documents,
+  portal, reports, AI, integrations, SaaS, platform.
+- `src/lib/tenant-db.ts` — Prisma client plus `withTenant(tenantId, fn)`.
+- `src/lib/auth.ts` — session lookup, `requireAuth`, `requirePlatform`.
+- `src/lib/permissions.ts` — role matrix and `assertPermission`.
+- `src/lib/access.ts` — matter-level access and plan limits.
+- `src/lib/config.ts` — validated environment configuration.
+- `prisma/schema.prisma` — full data model.
+- `prisma/sql/001_rls.sql` — base grants, RLS, append-only audit trigger.
+- `prisma/sql/002_rls_all.sql` — RLS for later tenant tables.
+- `prisma/seed.mjs` — PNG demo firm and relative dates.
+- `scripts/init-db.sh` / `scripts/entrypoint.sh` — role bootstrap, migrations,
+  RLS, optional seed, then exec the server.
+- `public/` — dashboard, client portal, platform console, PWA; no bundler.
+- `tests/` — Vitest integration tests against a real database.
 
 ## Invariants and gotchas
 
-- **Prisma blocks must be multiline.** The original schema used one-line blocks
-  (`model Tenant { id String ... }`) and Prisma rejected it. Keep fields on
-  separate lines.
+- **Prisma blocks must be multiline.** Keep fields on separate lines.
 - **Two roles.** `migrator` owns the schema and runs migrations. The API connects
   as `app_user`, which is non-owner and non-superuser. `FORCE ROW LEVEL SECURITY`
-  means even the owner is filtered for data reads/writes, so any data access
-  must set `app.tenant_id` inside a transaction.
+  means even the owner is filtered, so every tenant query must set
+  `app.tenant_id` inside a transaction via `withTenant`.
 - **Never grant `app_user` ownership, superuser, or `BYPASSRLS`.** That silently
   disables tenant isolation.
 - **`psql` and `pg_isready` reject Prisma's `?schema=public`** with
-  `invalid URI query parameter`. Both scripts strip the query string before
-  calling them. Prisma itself keeps the parameter.
+  `invalid URI query parameter`. Strip the query string before calling them.
 - **Audit log is append-only.** No UPDATE/DELETE grant and a trigger raises an
   exception. Do not "fix" a failing delete by dropping the trigger.
-- **BigInt serialization.** `AuditLog.id` is `BigInt`; API responses convert it
-  with `serializeAudit()` before JSON encoding.
+- **BigInt serialization.** `AuditLog.id` is `BigInt`; use `serializeAudit()`.
+- **Money is integer toea.** Never use floats. GST is basis points from tenant
+  settings. Rounding is half-up per line, then summed.
+- **Trust entries are append-only.** Corrections use reversals. The creator
+  cannot approve their own entry. A client balance can never go negative.
+- **Matter access.** ADMIN sees all; other staff see assigned matters only.
+  CLIENT users are scoped to one `clientId`.
+- **Platform routes are separate.** `/api/platform/*` requires
+  `X-Platform-Token` (`PLATFORM_ADMIN_TOKEN` or `ADMIN_TOKEN`). Impersonation
+  needs tenant consent and writes audit rows.
+- **AI output is a draft.** Label it, cite documents in the same matter, and
+  require an authorised user to accept before saving.
 - **Two tsconfigs.** `tsconfig.json` (ESNext/Bundler) is for Vitest;
   `tsconfig.build.json` emits CommonJS into `dist/`. The package has no
-  `"type": "module"`, so the compiled output must stay CommonJS.
-- **`GET /api/tenants` is cross-tenant by design** in Phase 1 and is protected
-  only by `ADMIN_TOKEN`. Do not expose it publicly.
+  `"type": "module"`.
 - **`EMBEDDED_DB=true` runs PostgreSQL inside the app container.** The cluster
-  lives in `$PGDATA` (default `/var/lib/postgresql/data/pg`, a subdirectory so
-  `initdb` sees an empty target) and the generated `app_user` password is stored
-  in `/var/lib/postgresql/data/.app_db_password`.
-- **Root is only a bootstrap step, never a running process.** The image no
-  longer sets `USER node`; the entrypoint starts as root solely to `chown` a
-  pre-existing, root-owned data volume to `node`, then immediately re-execs
-  itself via `gosu node`. PostgreSQL and the API always run as `node`; no
-  long-running process (and the healthcheck, which runs `gosu node curl`) runs
-  as root. The image installs `gosu` for this.
+  lives in `$PGDATA` (default `/var/lib/postgresql/data/pg`) and the generated
+  `app_user` password is stored in `/var/lib/postgresql/data/.app_db_password`.
+- **Root is only a bootstrap step.** The entrypoint `chown`s a root-owned data
+  volume, then re-execs via `gosu node`. PostgreSQL and the API run as `node`.
 
 ## Migrations
 
-The baseline migration was generated with:
+After changing `schema.prisma`, generate a migration with `prisma migrate dev`
+against a scratch database, or:
 
 ```bash
 npx prisma migrate diff --from-empty --to-schema-datamodel prisma/schema.prisma --script
 ```
 
-After changing `schema.prisma`, generate a new migration the same way (or with
-`prisma migrate dev` against a scratch database) and commit it under
-`prisma/migrations/<timestamp>_<name>/migration.sql`. `prisma migrate deploy`
-runs on every container boot.
+Commit it under `prisma/migrations/<timestamp>_<name>/migration.sql`.
+`prisma migrate deploy` runs on every container boot.
 
 ## Testing
 
-Tests hit a real database and assert RLS behaviour (`tests/tenant-isolation.test.ts`).
-They need `DATABASE_URL` for `app_user` and will create their own tenants/users.
-Run them after `db:setup`:
+Tests hit a real database and assert RLS behaviour. They need `DATABASE_URL` for
+`app_user` and create their own tenants/users. Run after `db:setup`:
 
 ```bash
 DATABASE_URL="postgresql://app_user:<pw>@localhost:5432/deepslegal" npm test
 ```
 
+Current baseline: 12 files, 67 tests. Add tests for every permission, tenant
+isolation and money/trust calculation change.
+
+## Docs
+
+- `README.md` — overview, quick start, demo accounts.
+- `docs/API.md` — endpoint reference.
+- `docs/BACKUP.md` — backup, restore and disaster recovery.
+- `docs/KNOWN_LIMITATIONS.md` — verified versus unverified.
+- `docs/ROADMAP.md` — product roadmap.
+- `PROGRESS.md` — phase-by-phase evidence and test output.
+- `DEPLOYMENT.md` — Vultr + Coolify runbook.
+
 ## Deployment
 
-`DEPLOYMENT.md` is the Vultr + Coolify runbook with three options: Compose
-(recommended), an Application plus a managed PostgreSQL resource, and a single
-Application with `EMBEDDED_DB=true`. In all cases assign the domain to port
-3000 and run one replica because the entrypoint performs migrations.
+`DEPLOYMENT.md` covers three options: Compose (recommended), an Application plus
+managed PostgreSQL, and a single Application with `EMBEDDED_DB=true`. Assign the
+domain to port 3000 and run one replica because the entrypoint migrates.

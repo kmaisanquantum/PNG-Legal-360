@@ -1,205 +1,175 @@
-# DeepsLegal360 (Deeps Systems, Papua New Guinea)
+# DeepsLegal360
 
-Multi-tenant legal practice management and billing SaaS for PNG law firms.
+Multi-tenant legal practice management, billing and trust accounting for Papua
+New Guinea law firms. Built by Deeps Systems.
 
-## Status
+- **Stack:** TypeScript, Fastify 5, Prisma 5, PostgreSQL 16, vanilla HTML/CSS/JS.
+- **Isolation:** PostgreSQL row-level security on every tenant table, with a
+  non-owner, non-superuser `app_user` role.
+- **Money:** integer toea (PGK 1/100). No floating point in the ledger.
+- **Audit:** append-only `AuditLog`, enforced by trigger. Every mutation writes
+  an entry.
+- **Deployment:** Docker Compose, or a single container with embedded
+  PostgreSQL. No frontend build step.
 
-Phase 1 foundation, made deployable. What exists today:
+> GST rates, trust rules, court rules and limitation periods are tenant
+> configuration. They ship with sensible defaults only. A qualified PNG lawyer
+> and accountant must validate them before production use.
 
-- Prisma schema for `Tenant`, `User`, `Membership`, `AuditLog`.
-- PostgreSQL row-level security (RLS) per tenant and an append-only audit log
-  enforced by trigger.
-- A Fastify JSON API and a dependency-free web dashboard to exercise it.
-- Docker image, Compose stack, idempotent database bootstrap, and a Coolify
-  deployment guide.
+## Quick start (local)
 
-Not built yet: user authentication and MFA, clients, matters, case files, court
-diary, billing, trust accounting, documents, client portal, AI. See
-[Roadmap](#roadmap).
+Requirements: Node 20+, PostgreSQL 16, `psql`, `openssl`.
 
-> Phase 1 has no user login. The API is gated by a single `ADMIN_TOKEN`. Read
-> [Security limitations](DEPLOYMENT.md#11-security-limitations) before storing
-> any real data.
+```bash
+cp .env.example .env
+# Set POSTGRES_PASSWORD, APP_DB_PASSWORD, ADMIN_TOKEN, SESSION_SECRET
+npm install
+npm run db:setup       # create app_user, migrate, apply RLS, seed demo
+npm run dev            # http://localhost:3000
+```
+
+Demo accounts created by the seed (`DemoPass1234!`):
+
+| Role | Email |
+| --- | --- |
+| ADMIN | `meri.kila@kumullegal.pg` |
+| PARTNER | `joseph.kaupa@kumullegal.pg` |
+| LAWYER | `jacob.wani@kumullegal.pg` |
+| PARALEGAL | `grace.aihi@kumullegal.pg` |
+| FINANCE | `lina.tovirika@kumullegal.pg` |
+| CLIENT portal | `rebecca.kora@pngcoffee.pg` |
+
+Firm slug: `kumul-legal`. Change or remove these accounts before production.
+
+### Docker Compose
+
+```bash
+cp .env.example .env
+# Set POSTGRES_PASSWORD, APP_DB_PASSWORD, ADMIN_TOKEN, SESSION_SECRET
+docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+# http://localhost:3000
+```
+
+The production `docker-compose.yml` uses `expose` only, because Coolify's proxy
+routes to container port 3000. See [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Architecture
 
 ```
-public/            dashboard (vanilla HTML/CSS/JS, no build step)
-src/server.ts      Fastify app, auth hook, static files, error handling
-src/routes/api.ts  JSON API
-src/lib/           config, constant-time token check, tenant-scoped Prisma
-prisma/schema.prisma  data model
-prisma/migrations/    baseline migration (generated from the schema)
-prisma/sql/001_rls.sql   RLS policies, grants, audit-immutability trigger
-scripts/          init-db.sh (role + migrate + RLS + seed), entrypoint.sh
-Dockerfile        multi-stage production image
-docker-compose.yml  app + PostgreSQL stack used by Coolify
+public/                 vanilla dashboard, client portal, platform console, PWA
+src/server.ts           Fastify bootstrap, security headers, rate limit, errors
+src/routes/auth.ts      email/password, TOTP, sessions, reset, lockout
+src/routes/*.ts         clients, matters, billing, trust, diary, documents,
+                        portal, reports, AI, integrations, SaaS, platform
+src/lib/tenant-db.ts    Prisma client and withTenant(tenantId, fn)
+src/lib/auth.ts         session verification, requireAuth, requirePlatform
+src/lib/permissions.ts  role permission matrix and assertPermission
+src/lib/access.ts       matter-level access and plan limits
+prisma/schema.prisma    full data model
+prisma/migrations/      ordered SQL migrations
+prisma/sql/001_rls.sql  base RLS, grants, append-only audit trigger
+prisma/sql/002_rls_all.sql  RLS for all later tenant tables
+prisma/seed.mjs         PNG demo firm, users, clients, matters, bills, trust
+tests/                  Vitest integration tests against a real PostgreSQL
+scripts/                init-db.sh, entrypoint.sh, backup/restore helpers
 ```
 
-Two database roles keep RLS meaningful: `migrator` owns the schema and runs
-migrations; `app_user` is a non-owner, non-superuser and is what the API uses.
-Every tenant-scoped request runs in a transaction that sets `app.tenant_id`;
-RLS filters rows and rejects cross-tenant writes.
+Two roles keep RLS meaningful:
+
+1. `migrator` owns the schema and runs migrations.
+2. `app_user` is non-owner and non-superuser. The API connects as this role.
+
+Every tenant query runs inside a transaction that sets `app.tenant_id`. RLS
+filters reads and rejects cross-tenant writes. Tests assert this with a second
+tenant. Never grant `app_user` ownership, superuser or `BYPASSRLS`.
+
+## Phases delivered
+
+| Phase | Scope | State |
+| --- | --- | --- |
+| 0 | Baseline, health check, migrations, RLS, CI | Complete |
+| 1 | Auth, clients, KYC, conflicts, matters, case files, court diary | Complete |
+| 2 | Time, billing, GST, invoices, payments, trust accounting | Complete |
+| 3 | Documents, workflows, portal, comms, reports, PWA | Complete |
+| 4 | AI assistant adapter, e-sign, accounting export, API keys | Complete with stubs |
+| 5 | Onboarding, plans, metering, super-admin, export, backups | Complete |
+
+Details, test output and open issues: [PROGRESS.md](PROGRESS.md).
+
+## Security model
+
+- Argon2id password hashes, server-side sessions, optional TOTP MFA.
+- Login rate limit, failed-login lockout, password reset tokens.
+- Role permission matrix (`ADMIN`, `PARTNER`, `LAWYER`, `PARALEGAL`, `FINANCE`,
+  `CLIENT`) plus matter-level access checks for non-admin staff.
+- Client users see only their own client record, matters, invoices, receipts,
+  shared documents and enquiries.
+- Platform console uses a separate `PLATFORM_ADMIN_TOKEN` (or `ADMIN_TOKEN`).
+  Impersonation requires recorded tenant consent and is audited.
+- Uploads are stored outside the web root. Downloads use signed, expiring URLs.
+- Errors return a stable code and message; stack traces stay in server logs.
+- Security headers, CORS allowlist, request size limits and rate limiting are
+  enabled in `src/server.ts`.
 
 ## API
 
-All routes except `/api/health` require `Authorization: Bearer <ADMIN_TOKEN>`.
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/api/health` | Liveness plus database check (verifies `app_user` can read `Tenant`) |
-| GET | `/api/tenants` | List firms |
-| POST | `/api/tenants` | Create a firm (writes a `TENANT_CREATED` audit entry) |
-| GET | `/api/tenants/:id` | Firm details and counts |
-| GET | `/api/tenants/:id/members` | Members (RLS scoped) |
-| POST | `/api/tenants/:id/members` | Add a member (writes a `MEMBER_ADDED` audit entry) |
-| GET | `/api/tenants/:id/audit` | Latest 100 audit entries (RLS scoped) |
-| POST | `/api/tenants/:id/audit` | Append an audit entry |
-| GET | `/api/users` | List users (never returns password hashes) |
-
-Every mutation writes an append-only `AuditLog` entry inside the tenant's RLS
-scope; the audit log cannot be updated or deleted (enforced by a trigger).
-
-### Health check
-
-`GET /api/health` returns `200 {"status":"ok","db":"ok","tenants":<n>}` when the
-API can connect to PostgreSQL **and** `app_user` can read the `Tenant` table. It
-returns `503 {"status":"degraded","db":"unreachable"}` otherwise. The check
-deliberately reads a real table rather than `SELECT 1`, so a missing RLS grant
-(which would cause `500` on `/api/tenants`) surfaces at the health endpoint and
-fails the container health check.
-
-### Errors
-
-Server errors return a generic `{"error":"Internal server error"}` (or
-`{"error":"Database error"}` for Prisma query failures) with **no stack trace or
-internal detail**. The full error — including the Prisma error code — is logged
-server-side at `error` level. Set `LOG_LEVEL=debug` for more detail; never
-expose logs publicly.
-
-## Environment variables
-
-| Variable | Required | Default | Description |
-| --- | --- | --- | --- |
-| `ADMIN_TOKEN` | yes | — | Bearer token for all `/api/*` routes except `/api/health`. Generate with `openssl rand -hex 32`. |
-| `DATABASE_URL` | yes (unless `EMBEDDED_DB=true`) | — | Connection string for `app_user`, e.g. `postgresql://app_user:pw@db:5432/deepslegal?schema=public`. |
-| `MIGRATE_DATABASE_URL` | yes (unless `EMBEDDED_DB=true`) | — | Connection string for `migrator`, used to run migrations and apply RLS. |
-| `EMBEDDED_DB` | no | `false` | Set to `true`/`1`/`yes` to run PostgreSQL inside the container. `DATABASE_URL` and `MIGRATE_DATABASE_URL` are then auto-generated. |
-| `APP_DB_PASSWORD` | no | auto-generated | Password for `app_user` in embedded mode; stored on the volume if not set. |
-| `APP_DB_USER` | no | `app_user` | Non-superuser role the API connects as. |
-| `POSTGRES_DB` | no | `deepslegal` | Database name (embedded mode). |
-| `PGPORT` | no | `5432` | PostgreSQL port (embedded mode). |
-| `PORT` | no | `3000` | HTTP port the API listens on. |
-| `HOST` | no | `0.0.0.0` | Bind address. |
-| `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, `error`. |
-| `SEED_DEMO` | no | `false` | Set to `true` to create a demo firm/user on first boot. Idempotent. |
-
-## Run locally with Docker
+The JSON API is documented in [docs/API.md](docs/API.md). Health check:
 
 ```bash
-cp .env.example .env          # set POSTGRES_PASSWORD, APP_DB_PASSWORD, ADMIN_TOKEN
-docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
+curl -s http://localhost:3000/api/health
+# {"status":"ok","db":"ok","tenants":1}
 ```
 
-Open <http://localhost:3000> and paste your `ADMIN_TOKEN`.
-
-On first boot the app waits for PostgreSQL, creates `app_user`, applies
-migrations and RLS, and (when `SEED_DEMO=true`) creates a demo firm. The
-bootstrap is idempotent, so restarts are safe.
-
-Stop with `docker compose down`; add `-v` to delete the database volume.
-
-### Single container with embedded PostgreSQL
-
-For a one-container deployment (including a Coolify **Application** resource),
-set `EMBEDDED_DB=true`. PostgreSQL runs inside the container and stores its data
-on a volume.
-
-```bash
-docker build -t deepslegal360 .
-docker run -d --name deepslegal -p 3000:3000 \
-  -e ADMIN_TOKEN=change-me \
-  -e EMBEDDED_DB=true \
-  -e SEED_DEMO=true \
-  -v deepslegal-pg:/var/lib/postgresql/data \
-  deepslegal360
-```
-
-Mount `/var/lib/postgresql/data` or the database is recreated on every
-container start. The cluster itself lives in the `/var/lib/postgresql/data/pg`
-subdirectory (a mount point that already contains files is rejected by
-`initdb`), and the generated `app_user` password is kept in
-`/var/lib/postgresql/data/.app_db_password`.
-
-The image starts as root only so it can take ownership of the data volume; the
-entrypoint then drops privileges with `gosu` to the unprivileged `node` user
-before it initialises PostgreSQL and starts the API. Nothing long-running (the
-API, PostgreSQL, or the healthcheck) runs as root. If the volume already exists
-and is owned by root — for example one created by an older image — it is
-`chown`ed to `node` (uid 1000) on startup automatically, so no manual `chown`
-is needed. If you use a bind mount that cannot be `chown`ed, do
-`chown -R 1000:1000 <host-dir>` yourself.
-
-Turn off rolling updates when you deploy this way, because a second container
-cannot open the same data directory while the first holds its lock. This mode
-is convenient for a small firm or an evaluation; the Compose stack keeps the
-database separate and is the better production choice.
-
-## Run locally without Docker
-
-Requires Node 20+ and PostgreSQL 16.
-
-```bash
-cp .env.example .env          # set the URLs and secrets
-npm install
-npm run db:generate
-npm run db:setup              # role + migrate + RLS + seed (uses MIGRATE_DATABASE_URL)
-npm run dev                   # http://localhost:3000
-```
-
-`npm run db:setup` expects the database and the `migrator` role to already
-exist. Create them with:
-
-```sql
-CREATE ROLE migrator LOGIN PASSWORD '...' CREATEDB;
-CREATE DATABASE deepslegal OWNER migrator;
-```
+Interactive OpenAPI docs are served at `/api/docs` when `NODE_ENV` is not
+`production`. Public API clients authenticate with scoped API keys:
+`Authorization: Bearer dl360_...`.
 
 ## Tests
 
-The suite runs real SQL against PostgreSQL; it does not mock the database.
-
 ```bash
-DATABASE_URL="postgresql://app_user:<password>@localhost:5432/deepslegal" npm test
+npm test          # Vitest, requires a live PostgreSQL and DATABASE_URL
+npm run build     # prisma generate + tsc
 ```
 
-It verifies tenant isolation, rejected cross-tenant writes, the append-only
-audit trigger, and tenant-id validation.
+The suite covers authentication, permissions, matter-level access, tenant
+isolation on every new table, conflict checks, invoice/GST rounding, payment
+allocation and offsets, ageing, trust invariants, maker-checker, reversals,
+document permissions, portal isolation, workflow transitions, report totals, AI
+retrieval boundaries, webhook signatures, API-key scopes, plan limits, trial
+expiry, suspension, impersonation audit and tenant export.
 
-## Deploy
+GitHub Actions runs the same suite against PostgreSQL 16. See
+`.github/workflows/ci.yml`.
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for a step-by-step Vultr + Coolify runbook
-(firewall ports, DNS, secrets, Compose deployment, backups, troubleshooting).
+## Environment
 
-## Roadmap
+See [.env.example](.env.example). Required:
 
-1. Core legal practice: auth (+MFA), tenancy, clients, lawyers, matters, case
-   files, court diary
-2. SUCCESS-baseline billing: time, attendance, rates, disbursements,
-   draft/final bills, retainers, pro bono, tax-exempt billing, trust accounting,
-   receipts, offsets
-3. Advanced operations: documents, workflows, client portal, email, calendar,
-   reporting
-4. AI and integrations: AI assistant, document intelligence, e-signatures, APIs,
-   payments
-5. Commercial SaaS: subscriptions, onboarding, pricing, usage limits, support,
-   analytics
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | `app_user` connection string used by the API |
+| `MIGRATE_DATABASE_URL` | schema-owner connection used by migrations |
+| `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` | Compose role passwords |
+| `ADMIN_TOKEN` | bootstrap/platform credential; generate with `openssl rand -hex 32` |
+| `SESSION_SECRET` | session cookie signing key, 32+ random characters |
 
-## Design rules
+Optional: `PLATFORM_ADMIN_TOKEN`, `PORT`, `LOG_LEVEL`, `APP_URL`,
+`TRUSTED_ORIGINS`, `STORAGE_DIR`, `UPLOAD_MAX_BYTES`,
+`SIGNED_URL_TTL_SECONDS`, `SESSION_TTL_HOURS`, `SMTP_*`, `AI_*`, `PAYMENT_*`,
+`ESIGNATURE_*`, `SEED_DEMO`, `TRIAL_DAYS`, `DEFAULT_GST_RATE_BPS`.
 
-- Money as integer toea; GST, trust and court rules are tenant-configurable and
-  need validation by qualified PNG legal and accounting professionals.
-- Trust ledgers are append-only; corrections via reversing entries;
-  maker-checker approvals.
-- AI output is draft only, for review by a lawyer; no invented authorities.
-- Original implementation; no Kumulsoft code, branding or UI.
+Never commit a real `.env`. `.env.example` contains placeholders only.
+
+## Operations
+
+- [Deployment guide](DEPLOYMENT.md) — Vultr + Coolify, Docker Compose and
+  single-container modes.
+- [Backup and restore](docs/BACKUP.md) — `pg_dump`, restore, verification,
+  disaster recovery.
+- [Product roadmap](docs/ROADMAP.md).
+- [Known limitations](docs/KNOWN_LIMITATIONS.md).
+
+## Licence and ownership
+
+Proprietary. © Deeps Systems, Papua New Guinea. This is an original
+implementation; it contains no Kumulsoft code, branding or UI.

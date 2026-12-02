@@ -1,0 +1,10 @@
+{
+  "name": "DeepsLegal360",
+  "short_name": "DeepsLegal",
+  "description": "Legal practice management and billing for PNG law firms",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f2740",
+  "theme_color": "#0f2740",
+  "icons": []
+}

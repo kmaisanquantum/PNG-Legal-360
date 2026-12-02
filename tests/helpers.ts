@@ -8,7 +8,7 @@ export const PASSWORD = "TestPassword123";
 
 export async function createFirm(
   role: Role = "PARTNER",
-  opts: { settings?: Record<string, unknown>; plan?: { limits: Record<string, number>; status?: string } } = {}
+  opts: { settings?: Record<string, unknown>; plan?: { limits: Record<string, number>; status?: string; trialEndsAt?: Date } } = {}
 ) {
   const id = randomUUID();
   const tenant = await prisma.tenant.create({
@@ -45,7 +45,7 @@ export async function createFirm(
           tenantId: tenant.id,
           planCode: plan.code,
           status: (opts.plan!.status ?? "ACTIVE") as never,
-          trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+          trialEndsAt: opts.plan!.trialEndsAt ?? new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
         },
       })
     );
