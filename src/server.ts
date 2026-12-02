@@ -29,11 +29,23 @@ export function buildServer() {
       return reply.code(400).send({ error: "Invalid request", details: error.validation });
     }
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      // Log the full Prisma error (code, message, target) server-side for
+      // debugging, but never send stack traces or internal detail to clients.
+      request.log.error(
+        { prismaCode: error.code, prismaMessage: error.message, prismaMeta: error.meta },
+        "Prisma error"
+      );
       if (error.code === "P2002") return reply.code(409).send({ error: "Record already exists" });
       if (error.code === "P2003") return reply.code(400).send({ error: "Referenced record not found" });
+      if (error.code === "P2010" || error.code === "P2028") {
+        return reply.code(500).send({ error: "Database error" });
+      }
+      return reply.code(500).send({ error: "Internal server error" });
     }
     const status = error.statusCode ?? 500;
-    if (status >= 500) request.log.error(error);
+    if (status >= 500) {
+      request.log.error({ err: error.message }, "request failed");
+    }
     return reply.code(status).send({ error: status >= 500 ? "Internal server error" : error.message });
   });
 

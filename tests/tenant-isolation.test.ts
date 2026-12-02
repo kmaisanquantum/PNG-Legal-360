@@ -104,3 +104,46 @@ describe("audit logging on mutations", () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+describe("login / token gate", () => {
+  const app = buildServer();
+  const TOKEN = ADMIN_TOKEN;
+
+  it("GET /api/tenants with a valid token succeeds (200)", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/tenants",
+      headers: { authorization: `Bearer ${TOKEN}` },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toHaveProperty("tenants");
+  });
+
+  it("GET /api/tenants with an invalid token is rejected (401)", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/tenants",
+      headers: { authorization: "Bearer wrong-token" },
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("GET /api/tenants with no Authorization header is rejected (401)", async () => {
+    const res = await app.inject({ method: "GET", url: "/api/tenants" });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("GET /api/tenants with a malformed header (no Bearer prefix) is rejected (401)", async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/tenants",
+      headers: { authorization: TOKEN },
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("GET /api/health is accessible without a token", async () => {
+    const res = await app.inject({ method: "GET", url: "/api/health" });
+    expect([200, 503]).toContain(res.statusCode);
+  });
+});
