@@ -54,6 +54,19 @@ export async function registerApi(app: FastifyInstance) {
       const tenant = await prisma.tenant.create({
         data: { name, slug, plan: plan ?? "TRIAL", currency: currency ?? "PGK" },
       });
+      // Every mutation must leave an audit trail. The Tenant table itself has
+      // no RLS, so the audit entry is written inside the new tenant's scope.
+      await withTenant(tenant.id, (tx) =>
+        tx.auditLog.create({
+          data: {
+            tenantId: tenant.id,
+            action: "TENANT_CREATED",
+            entity: "Tenant",
+            entityId: tenant.id,
+            detail: { name, slug, plan: tenant.plan, currency: tenant.currency },
+          },
+        })
+      );
       return reply.code(201).send({ tenant });
     }
   );
@@ -103,9 +116,19 @@ export async function registerApi(app: FastifyInstance) {
     async (request, reply) => {
       const { id } = request.params;
       const { userId, role } = request.body;
-      const membership = await withTenant(id, (tx) =>
-        tx.membership.create({ data: { tenantId: id, userId, role } })
-      );
+      const membership = await withTenant(id, async (tx) => {
+        const m = await tx.membership.create({ data: { tenantId: id, userId, role } });
+        await tx.auditLog.create({
+          data: {
+            tenantId: id,
+            action: "MEMBER_ADDED",
+            entity: "Membership",
+            entityId: m.id,
+            detail: { userId, role },
+          },
+        });
+        return m;
+      });
       return reply.code(201).send({ membership });
     }
   );
