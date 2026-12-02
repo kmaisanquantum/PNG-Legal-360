@@ -1,14 +1,188 @@
-import { timingSafeEqual } from "node:crypto";
+import argon2 from "argon2";
+import type { FastifyReply, FastifyRequest } from "fastify";
+import type { Role, Tenant } from "@prisma/client";
+import { config } from "./config";
+import { prisma, withTenant } from "./tenant-db";
+import { randomToken, safeEqual, sha256 } from "./crypto";
+import { permissionsFor, type Permission } from "./permissions";
+import { forbidden, unauthorized } from "./errors";
 
-export function tokenMatches(provided: string | undefined, expected: string): boolean {
-  if (!provided) return false;
-  const a = Buffer.from(provided);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
+export interface AuthContext {
+  userId: string | null;
+  tenantId: string;
+  role: Role;
+  tenant: Tenant;
+  sessionId?: string;
+  apiKeyId?: string;
+  scopes?: string[];
+  isApiKey: boolean;
+  permissions: Set<Permission>;
+}
+
+export const MAX_FAILED_LOGINS = 5;
+export const LOCK_MS = 15 * 60 * 1000;
+
+export async function hashPassword(password: string): Promise<string> {
+  return argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 });
+}
+
+export async function verifyPassword(hash: string, password: string): Promise<boolean> {
+  try {
+    return await argon2.verify(hash, password);
+  } catch {
+    return false;
+  }
+}
+
+interface MembershipRow {
+  tenantId: string;
+  role: Role;
+  active: boolean;
+}
+
+/** Membership is tenant-scoped; this SECURITY DEFINER function resolves a user's own rows. */
+export async function userMemberships(userId: string): Promise<MembershipRow[]> {
+  return prisma.$queryRaw<MembershipRow[]>`
+    SELECT "tenantId", role, active FROM app_user_memberships(${userId}::uuid)
+  `;
+}
+
+export async function createSession(
+  userId: string,
+  tenantId: string,
+  meta: { ip?: string; userAgent?: string } = {}
+): Promise<{ token: string; sessionId: string }> {
+  const token = randomToken(32);
+  const session = await prisma.session.create({
+    data: {
+      userId,
+      tenantId,
+      tokenHash: sha256(token),
+      ip: meta.ip ?? null,
+      userAgent: (meta.userAgent ?? "").slice(0, 300),
+      expiresAt: new Date(Date.now() + config.sessionTtlHours * 60 * 60 * 1000),
+    },
+  });
+  return { token, sessionId: session.id };
+}
+
+export async function resolveAuthToken(token: string): Promise<AuthContext | null> {
+  if (!token) return null;
+  const session = await prisma.session.findUnique({ where: { tokenHash: sha256(token) } });
+  if (!session || session.revokedAt || session.expiresAt < new Date()) return null;
+  const user = await prisma.user.findUnique({ where: { id: session.userId } });
+  if (!user || user.status !== "ACTIVE") return null;
+  if (!session.tenantId) return null;
+  const tenant = await prisma.tenant.findUnique({ where: { id: session.tenantId } });
+  if (!tenant) return null;
+  const memberships = await userMemberships(user.id);
+  const membership = memberships.find((m) => m.tenantId === session.tenantId && m.active);
+  if (!membership) return null;
+
+  // Best-effort activity tracking; never block a request on it.
+  void prisma.session
+    .update({ where: { id: session.id }, data: { lastSeenAt: new Date() } })
+    .catch(() => undefined);
+
+  return {
+    userId: user.id,
+    tenantId: tenant.id,
+    role: membership.role,
+    tenant,
+    sessionId: session.id,
+    isApiKey: false,
+    permissions: permissionsFor(membership.role),
+  };
+}
+
+export async function resolveApiKey(rawKey: string): Promise<AuthContext | null> {
+  if (!rawKey.startsWith("dl360_")) return null;
+  const hash = sha256(rawKey);
+  const rows = await prisma.$queryRaw<{ tenant_id: string | null }[]>`
+    SELECT app_api_key_tenant(${hash}) AS tenant_id
+  `;
+  const tenantId = rows[0]?.tenant_id;
+  if (!tenantId) return null;
+
+  return withTenant(tenantId, async (tx) => {
+    const key = await tx.apiKey.findFirst({
+      where: { keyHash: hash, revokedAt: null },
+    });
+    if (!key) return null;
+    if (key.expiresAt && key.expiresAt < new Date()) return null;
+    await tx.apiKey.update({ where: { id: key.id }, data: { lastUsedAt: new Date() } });
+    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+    if (!tenant) return null;
+    return {
+      userId: null,
+      tenantId,
+      role: "LAWYER" as Role,
+      tenant,
+      apiKeyId: key.id,
+      scopes: key.scopes,
+      isApiKey: true,
+      permissions: new Set<Permission>(),
+    } satisfies AuthContext;
+  });
 }
 
 export function bearerToken(header: string | undefined): string | undefined {
   if (!header?.startsWith("Bearer ")) return undefined;
   return header.slice("Bearer ".length);
+}
+
+export function setSessionCookie(reply: FastifyReply, token: string): void {
+  reply.setCookie(config.cookieName, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: config.isProduction,
+    path: "/",
+    maxAge: config.sessionTtlHours * 60 * 60,
+  });
+}
+
+export function clearSessionCookie(reply: FastifyReply): void {
+  reply.clearCookie(config.cookieName, { path: "/" });
+}
+
+export function requireAuth(request: FastifyRequest): AuthContext {
+  if (!request.auth) throw unauthorized();
+  return request.auth;
+}
+
+export function requirePlatform(request: FastifyRequest): void {
+  const header = request.headers["x-platform-token"];
+  if (typeof header !== "string" || !safeEqual(header, config.platformToken)) {
+    throw unauthorized("Platform token required");
+  }
+}
+
+export async function registerFailedLogin(userId: string): Promise<void> {
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data: { failedAttempts: { increment: 1 } },
+  });
+  if (user.failedAttempts >= MAX_FAILED_LOGINS) {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { failedAttempts: 0, lockedUntil: new Date(Date.now() + LOCK_MS) },
+    });
+  }
+}
+
+export async function clearFailedLogins(userId: string): Promise<void> {
+  await prisma.user.update({
+    where: { id: userId },
+    data: { failedAttempts: 0, lockedUntil: null, lastLoginAt: new Date() },
+  });
+}
+
+export function isLocked(user: { lockedUntil: Date | null }): boolean {
+  return Boolean(user.lockedUntil && user.lockedUntil > new Date());
+}
+
+export function assertTenantActive(auth: AuthContext): void {
+  if (auth.tenant.status !== "ACTIVE") {
+    throw forbidden("This firm account is suspended. Contact Deeps Systems support.");
+  }
 }

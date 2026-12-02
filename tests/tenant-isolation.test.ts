@@ -1,149 +1,102 @@
-import { describe, it, expect, beforeAll } from "vitest";
-import { prisma, withTenant } from "../src/lib/tenant-db";
+import { describe, it, expect, afterAll } from "vitest";
+import { randomUUID } from "node:crypto";
 import { buildServer } from "../src/server";
-import { randomUUID } from "crypto";
+import { prisma, withTenant } from "../src/lib/tenant-db";
+import { createClientRow, createFirm, inject } from "./helpers";
 
-const ADMIN_TOKEN = process.env.ADMIN_TOKEN ?? "test-admin-token";
-
-const A = randomUUID(), B = randomUUID();
-const uA = randomUUID(), uB = randomUUID();
-
-beforeAll(async () => {
-  // Seed via a tenant-less admin path: Tenant and User tables have no RLS.
-  await prisma.tenant.createMany({ data: [
-    { id: A, name: "Firm A", slug: `a-${A}` }, { id: B, name: "Firm B", slug: `b-${B}` } ] });
-  await prisma.user.createMany({ data: [
-    { id: uA, email: `${uA}@a.pg`, name: "A", passwordHash: "x" },
-    { id: uB, email: `${uB}@b.pg`, name: "B", passwordHash: "x" } ] });
-  await withTenant(A, (tx) => tx.membership.create({ data: { tenantId: A, userId: uA, role: "PARTNER" } }));
-  await withTenant(B, (tx) => tx.membership.create({ data: { tenantId: B, userId: uB, role: "LAWYER" } }));
+const app = buildServer();
+afterAll(async () => {
+  await app.close();
 });
 
-describe("tenant isolation (RLS)", () => {
-  it("tenant A sees only its own memberships", async () => {
-    const rows = await withTenant(A, (tx) => tx.membership.findMany());
-    expect(rows.every((r) => r.tenantId === A)).toBe(true);
-    expect(rows.length).toBe(1);
+describe("RLS coverage", () => {
+  it("every table with a tenantId has RLS enabled, forced and a policy", async () => {
+    const rows = await prisma.$queryRaw<
+      { relname: string; rls: boolean; force: boolean; policies: bigint }[]
+    >`
+      SELECT c.relname,
+             c.relrowsecurity AS rls,
+             c.relforcerowsecurity AS force,
+             (SELECT count(*) FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname) AS policies
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind = 'r'
+        AND EXISTS (
+          SELECT 1 FROM information_schema.columns col
+          WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.column_name = 'tenantId'
+        )
+        AND c.relname <> 'Session'
+    `;
+    expect(rows.length).toBeGreaterThan(40);
+    for (const row of rows) {
+      expect(row.rls, `${row.relname} RLS`).toBe(true);
+      expect(row.force, `${row.relname} FORCE RLS`).toBe(true);
+      expect(Number(row.policies), `${row.relname} policy`).toBeGreaterThanOrEqual(1);
+    }
   });
-  it("no tenant context returns zero rows", async () => {
-    expect(await prisma.membership.findMany()).toHaveLength(0);
+});
+
+describe("tenant isolation across new tables", () => {
+  it("separates clients and matters between firms", async () => {
+    const a = await createFirm("PARTNER");
+    const b = await createFirm("PARTNER");
+    const clientA = await createClientRow(a.tenant.id, "Isolation Client A");
+    const clientB = await createClientRow(b.tenant.id, "Isolation Client B");
+
+    const listA = await inject(app, "GET", "/api/clients", a.token);
+    expect(listA.statusCode).toBe(200);
+    const ids = (listA.json().clients as { id: string }[]).map((c) => c.id);
+    expect(ids).toContain(clientA.id);
+    expect(ids).not.toContain(clientB.id);
+
+    const crossRead = await inject(app, "GET", `/api/clients/${clientB.id}`, a.token);
+    expect(crossRead.statusCode).toBe(404);
+
+    const crossUpdate = await withTenant(a.tenant.id, (tx) =>
+      tx.client.updateMany({ where: { id: clientB.id }, data: { name: "hijacked" } })
+    );
+    expect(crossUpdate.count).toBe(0);
+
+    await expect(
+      withTenant(a.tenant.id, (tx) =>
+        tx.client.create({ data: { tenantId: b.tenant.id, type: "INDIVIDUAL", name: "Smuggled" } })
+      )
+    ).rejects.toThrow();
   });
-  it("cannot insert a row for another tenant", async () => {
-    await expect(withTenant(A, (tx) =>
-      tx.membership.create({ data: { tenantId: B, userId: uA, role: "ADMIN" } }))).rejects.toThrow();
+
+  it("returns no rows without a tenant context", async () => {
+    expect(await prisma.client.findMany()).toHaveLength(0);
+    expect(await prisma.matter.findMany()).toHaveLength(0);
+    expect(await prisma.invoice.findMany()).toHaveLength(0);
   });
-  it("cannot update or delete another tenant's rows", async () => {
-    const u = await withTenant(A, (tx) => tx.membership.updateMany({ where: { tenantId: B }, data: { role: "ADMIN" } }));
-    expect(u.count).toBe(0);
-    const d = await withTenant(A, (tx) => tx.membership.deleteMany({ where: { tenantId: B } }));
-    expect(d.count).toBe(0);
+
+  it("keeps the audit log append-only", async () => {
+    const firm = await createFirm("ADMIN");
+    await withTenant(firm.tenant.id, (tx) =>
+      tx.auditLog.create({ data: { tenantId: firm.tenant.id, action: "TEST", entity: "x" } })
+    );
+    await expect(
+      withTenant(firm.tenant.id, (tx) => tx.$executeRaw`UPDATE "AuditLog" SET action = 'X'`)
+    ).rejects.toThrow();
+    await expect(
+      withTenant(firm.tenant.id, (tx) => tx.$executeRaw`DELETE FROM "AuditLog"`)
+    ).rejects.toThrow();
   });
-  it("audit log is append-only", async () => {
-    await withTenant(A, (tx) => tx.auditLog.create({ data: { tenantId: A, action: "TEST", entity: "x" } }));
-    await expect(withTenant(A, (tx) => tx.$executeRaw`UPDATE "AuditLog" SET action='X'`)).rejects.toThrow();
-    await expect(withTenant(A, (tx) => tx.$executeRaw`DELETE FROM "AuditLog"`)).rejects.toThrow();
-  });
+
   it("rejects malformed tenant ids", async () => {
-    await expect(withTenant("1'; DROP TABLE x;--", async () => 1)).rejects.toThrow();
+    await expect(withTenant(`1'; DROP TABLE x;--`, async () => 1)).rejects.toThrow();
   });
-});
 
-describe("audit logging on mutations", () => {
-  const app = buildServer();
-
-  it("POST /api/tenants writes a TENANT_CREATED audit entry", async () => {
-    const slug = `audit-${randomUUID()}`.slice(0, 40);
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/tenants",
-      headers: { authorization: `Bearer ${ADMIN_TOKEN}` },
-      payload: { name: "Audit Firm", slug },
-    });
-    expect(res.statusCode).toBe(201);
-    const { tenant } = res.json();
-
-    const entries = await withTenant(tenant.id, (tx) =>
-      tx.auditLog.findMany({ where: { action: "TENANT_CREATED" } })
+  it("does not let one firm read another firm's matter by id", async () => {
+    const a = await createFirm("PARTNER");
+    const b = await createFirm("PARTNER");
+    const clientB = await createClientRow(b.tenant.id, "Matter Client B");
+    const matterB = await withTenant(b.tenant.id, (tx) =>
+      tx.matter.create({
+        data: { tenantId: b.tenant.id, clientId: clientB.id, reference: `MAT-${randomUUID().slice(0, 8)}`, title: "Secret", status: "OPEN" },
+      })
     );
-    expect(entries).toHaveLength(1);
-    expect(entries[0].entity).toBe("Tenant");
-    expect(entries[0].entityId).toBe(tenant.id);
-  });
-
-  it("POST /api/tenants/:id/members writes a MEMBER_ADDED audit entry", async () => {
-    // Create a tenant and a user for the test.
-    const tenant = await prisma.tenant.create({
-      data: { name: "Member Audit", slug: `ma-${randomUUID()}`.slice(0, 40) },
-    });
-    const user = await prisma.user.create({
-      data: { email: `${randomUUID()}@audit.pg`, name: "Audit User", passwordHash: "x" },
-    });
-
-    const res = await app.inject({
-      method: "POST",
-      url: `/api/tenants/${tenant.id}/members`,
-      headers: { authorization: `Bearer ${ADMIN_TOKEN}` },
-      payload: { userId: user.id, role: "LAWYER" },
-    });
-    expect(res.statusCode).toBe(201);
-
-    const entries = await withTenant(tenant.id, (tx) =>
-      tx.auditLog.findMany({ where: { action: "MEMBER_ADDED" } })
-    );
-    expect(entries.length).toBeGreaterThanOrEqual(1);
-    const match = entries.find((e) => e.entity === "Membership");
-    expect(match).toBeDefined();
-  });
-
-  it("POST /api/tenants without a token is rejected (401)", async () => {
-    const res = await app.inject({
-      method: "POST",
-      url: "/api/tenants",
-      payload: { name: "No Token", slug: `nt-${randomUUID()}`.slice(0, 40) },
-    });
-    expect(res.statusCode).toBe(401);
-  });
-});
-
-describe("login / token gate", () => {
-  const app = buildServer();
-  const TOKEN = ADMIN_TOKEN;
-
-  it("GET /api/tenants with a valid token succeeds (200)", async () => {
-    const res = await app.inject({
-      method: "GET",
-      url: "/api/tenants",
-      headers: { authorization: `Bearer ${TOKEN}` },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toHaveProperty("tenants");
-  });
-
-  it("GET /api/tenants with an invalid token is rejected (401)", async () => {
-    const res = await app.inject({
-      method: "GET",
-      url: "/api/tenants",
-      headers: { authorization: "Bearer wrong-token" },
-    });
-    expect(res.statusCode).toBe(401);
-  });
-
-  it("GET /api/tenants with no Authorization header is rejected (401)", async () => {
-    const res = await app.inject({ method: "GET", url: "/api/tenants" });
-    expect(res.statusCode).toBe(401);
-  });
-
-  it("GET /api/tenants with a malformed header (no Bearer prefix) is rejected (401)", async () => {
-    const res = await app.inject({
-      method: "GET",
-      url: "/api/tenants",
-      headers: { authorization: TOKEN },
-    });
-    expect(res.statusCode).toBe(401);
-  });
-
-  it("GET /api/health is accessible without a token", async () => {
-    const res = await app.inject({ method: "GET", url: "/api/health" });
-    expect([200, 503]).toContain(res.statusCode);
+    const res = await inject(app, "GET", `/api/matters/${matterB.id}`, a.token);
+    expect(res.statusCode).toBe(404);
   });
 });

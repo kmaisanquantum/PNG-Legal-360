@@ -23,47 +23,372 @@ enum Plan {
   ENTERPRISE
 }
 
-model Tenant {
-  id          String   @id @default(uuid()) @db.Uuid
-  name        String
-  slug        String   @unique
-  plan        Plan     @default(TRIAL)
-  trialEndsAt DateTime?
-  currency    String   @default("PGK")
-  settings    Json     @default("{}") // GST, date format, trust rules: configurable, never hardcoded
-  createdAt   DateTime @default(now())
-
-  memberships Membership[]
-  auditLogs   AuditLog[]
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
 }
 
-// Users are global (one login can belong to several firms); access is via Membership.
-model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  email        String   @unique
-  name         String
-  passwordHash String
-  mfaSecretEnc String? // encrypted TOTP secret
-  createdAt    DateTime @default(now())
+enum ClientType {
+  INDIVIDUAL
+  ORGANISATION
+}
 
-  memberships Membership[]
+enum KycStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  EXPIRED
+}
+
+enum ConflictStatus {
+  CLEAR
+  POTENTIAL
+  CONFLICT
+  WAIVED
+}
+
+enum BillingArrangement {
+  HOURLY
+  FIXED
+  RETAINER
+  PRO_BONO
+}
+
+enum MatterStatus {
+  DRAFT
+  OPEN
+  ON_HOLD
+  CLOSED
+  ARCHIVED
+}
+
+enum Priority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+}
+
+enum MatterAccessLevel {
+  VIEW
+  EDIT
+  MANAGE
+}
+
+enum PartyRole {
+  CLIENT
+  OPPOSING_PARTY
+  OPPOSING_COUNSEL
+  WITNESS
+  OTHER
+}
+
+enum MatterLawyerRole {
+  RESPONSIBLE
+  ASSISTANT
+}
+
+enum DiaryType {
+  HEARING
+  FILING_DEADLINE
+  LIMITATION_DEADLINE
+  MEETING
+  REMINDER
+  OTHER
+}
+
+enum DiaryStatus {
+  SCHEDULED
+  COMPLETED
+  ADJOURNED
+  CANCELLED
+  MISSED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+enum TimeEntryStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  BILLED
+  WRITTEN_OFF
+}
+
+enum InvoiceType {
+  INVOICE
+  CREDIT_NOTE
+}
+
+enum InvoiceStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+enum LineType {
+  TIME
+  DISBURSEMENT
+  FIXED_FEE
+  ADJUSTMENT
+  CREDIT
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CHEQUE
+  CARD
+  TRUST_TRANSFER
+  OTHER
+}
+
+enum PaymentSource {
+  CLIENT
+  TRUST
+  RETAINER
+}
+
+enum TrustEntryType {
+  DEPOSIT
+  WITHDRAWAL
+  TRANSFER_IN
+  TRANSFER_OUT
+  REVERSAL
+  CORRECTION
+}
+
+enum TrustEntryStatus {
+  PENDING
+  APPROVED
+  POSTED
+  REJECTED
+  REVERSED
+}
+
+enum ReconStatus {
+  DRAFT
+  IN_PROGRESS
+  RECONCILED
+  SIGNED_OFF
+}
+
+enum DocumentVisibility {
+  INTERNAL
+  CLIENT
+  RESTRICTED
+}
+
+enum WorkflowEntity {
+  MATTER_OPEN
+  MATTER_CLOSE
+  DOCUMENT_REVIEW
+  BILLING_APPROVAL
+  TRUST_APPROVAL
+}
+
+enum WorkflowStatus {
+  PENDING
+  IN_PROGRESS
+  APPROVED
+  REJECTED
+  CANCELLED
+  ESCALATED
+}
+
+enum StepStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SKIPPED
+}
+
+enum NotificationType {
+  INFO
+  ASSIGNMENT
+  DEADLINE
+  APPROVAL
+  BILLING
+  PORTAL
+  SYSTEM
+}
+
+enum AppointmentStatus {
+  REQUESTED
+  CONFIRMED
+  DECLINED
+  COMPLETED
+  CANCELLED
+}
+
+enum EnquiryStatus {
+  OPEN
+  IN_PROGRESS
+  ANSWERED
+  CLOSED
+}
+
+enum EmailStatus {
+  QUEUED
+  SENT
+  FAILED
+}
+
+enum AiKind {
+  SUMMARY
+  CHRONOLOGY
+  CLASSIFY
+  DRAFT
+  SEARCH
+  GENERAL
+}
+
+enum AiStatus {
+  DRAFT
+  ACCEPTED
+  DISCARDED
+}
+
+enum SignatureStatus {
+  PENDING
+  SENT
+  SIGNED
+  DECLINED
+  VOID
+}
+
+enum WebhookStatus {
+  RECEIVED
+  PROCESSED
+  REJECTED
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  SUSPENDED
+  CANCELLED
+}
+
+enum UsageMetric {
+  USERS
+  MATTERS
+  STORAGE_MB
+  AI_REQUESTS
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum ImpersonationStatus {
+  REQUESTED
+  ACTIVE
+  ENDED
+  DENIED
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+model Tenant {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String       @unique
+  plan        Plan         @default(TRIAL)
+  status      TenantStatus @default(ACTIVE)
+  trialEndsAt DateTime?
+  currency    String       @default("PGK")
+  settings    Json         @default("{}")
+  address     String?
+  phone       String?
+  timezone    String       @default("Pacific/Port_Moresby")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model User {
+  id             String     @id @default(uuid()) @db.Uuid
+  email          String     @unique
+  name           String
+  passwordHash   String
+  status         UserStatus @default(ACTIVE)
+  mfaEnabled     Boolean    @default(false)
+  mfaSecretEnc   String?
+  failedAttempts Int        @default(0)
+  lockedUntil     DateTime?
+  lastLoginAt     DateTime?
+  mustChangePass Boolean    @default(false)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
 }
 
 model Membership {
-  id       String  @id @default(uuid()) @db.Uuid
-  tenantId String  @db.Uuid
-  userId   String  @db.Uuid
-  role     Role
-  active   Boolean @default(true)
-
-  tenant Tenant @relation(fields: [tenantId], references: [id])
-  user   User   @relation(fields: [userId], references: [id])
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  userId    String   @db.Uuid
+  role      Role
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
 
   @@unique([tenantId, userId])
   @@index([tenantId])
+  @@index([userId])
 }
 
-// Append-only: UPDATE/DELETE blocked by trigger (see prisma/sql/001_rls.sql).
+// Monotonic per-tenant counters (invoice numbers, matter references).
+model Sequence {
+  tenantId  String   @db.Uuid
+  key       String
+  value     Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@id([tenantId, key])
+}
+
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @db.Uuid
+  tenantId   String?   @db.Uuid
+  tokenHash  String    @unique
+  ip         String?
+  userAgent  String?
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastSeenAt DateTime  @default(now())
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
 model AuditLog {
   id        BigInt   @id @default(autoincrement())
   tenantId  String   @db.Uuid
@@ -72,9 +397,946 @@ model AuditLog {
   entity    String
   entityId  String?
   detail    Json     @default("{}")
+  ip        String?
   createdAt DateTime @default(now())
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, entity, entityId])
+}
+
+model Client {
+  id          String     @id @default(uuid()) @db.Uuid
+  tenantId    String     @db.Uuid
+  type        ClientType
+  name        String
+  tradingName String?
+  email       String?
+  phone       String?
+  address     String?
+  taxExempt   Boolean    @default(false)
+  kycStatus   KycStatus  @default(PENDING)
+  notes       String?
+  active      Boolean    @default(true)
+  createdBy   String?    @db.Uuid
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  contacts       Contact[]
+  kycRecords     KycRecord[]
+  matters        Matter[]
+  communications CommunicationLog[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model Contact {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  clientId  String   @db.Uuid
+  name      String
+  role      String?
+  email     String?
+  phone     String?
+  address   String?
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, clientId])
+}
+
+model KycRecord {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  clientId     String    @db.Uuid
+  documentType String
+  reference    String?
+  status       KycStatus @default(PENDING)
+  verifiedAt   DateTime?
+  verifiedBy   String?   @db.Uuid
+  expiresAt    DateTime?
+  notes        String?
+  createdAt    DateTime  @default(now())
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, clientId])
+}
+
+model ConflictCheck {
+  id        String         @id @default(uuid()) @db.Uuid
+  tenantId  String         @db.Uuid
+  clientId  String?        @db.Uuid
+  matterId  String?        @db.Uuid
+  query     String
+  result    ConflictStatus
+  matches   Json           @default("[]")
+  checkedBy String?        @db.Uuid
+  checkedAt DateTime       @default(now())
+  notes     String?
+
+  @@index([tenantId, clientId])
+}
+
+model CommunicationLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  clientId   String?  @db.Uuid
+  matterId   String?  @db.Uuid
+  channel    String
+  direction  String
+  subject    String?
+  body       String
+  occurredAt DateTime @default(now())
+  createdBy  String?  @db.Uuid
+  createdAt  DateTime @default(now())
+
+  client Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, clientId])
+  @@index([tenantId, matterId])
+}
+
+model LawyerProfile {
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @db.Uuid
+  userId          String    @db.Uuid
+  title           String?
+  barNumber       String?
+  admissionDate   DateTime?
+  specialisations String[]  @default([])
+  bio             String?
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  rateCards RateCard[]
+
+  @@unique([tenantId, userId])
+  @@index([tenantId])
+}
+
+model RateCard {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  lawyerId       String    @db.Uuid
+  activityType   String    @default("GENERAL")
+  hourlyRateToea Int
+  effectiveFrom  DateTime
+  effectiveTo    DateTime?
+  createdAt      DateTime  @default(now())
+
+  lawyer LawyerProfile @relation(fields: [lawyerId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, lawyerId, effectiveFrom])
+}
+
+model CaseType {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  code      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+model Court {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  name         String
+  jurisdiction String
+  address      String?
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model Matter {
+  id                  String             @id @default(uuid()) @db.Uuid
+  tenantId            String             @db.Uuid
+  reference           String
+  clientId            String             @db.Uuid
+  title               String
+  description         String?
+  caseTypeId          String?            @db.Uuid
+  status              MatterStatus       @default(DRAFT)
+  priority            Priority           @default(NORMAL)
+  billingArrangement  BillingArrangement @default(HOURLY)
+  fixedFeeToea        Int?
+  retainerToea        Int?
+  courtId             String?            @db.Uuid
+  jurisdiction        String?
+  opposingParty       String?
+  opposingCounsel     String?
+  responsibleLawyerId String?            @db.Uuid
+  openedAt            DateTime?
+  closedAt            DateTime?
+  closureSummary      String?
+  createdBy           String?            @db.Uuid
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  client        Client             @relation(fields: [clientId], references: [id])
+  tasks         MatterTask[]
+  milestones    MatterMilestone[]
+  parties       MatterParty[]
+  lawyers       MatterLawyer[]
+  notes         MatterNote[]
+  diaryEntries  CourtDiaryEntry[]
+  files         CaseFile[]
+  timeEntries   TimeEntry[]
+  disbursements Disbursement[]
+  invoices      Invoice[]
+
+  @@unique([tenantId, reference])
+  @@index([tenantId, clientId])
+  @@index([tenantId, status])
+}
+
+model MatterParty {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  matterId    String    @db.Uuid
+  name        String
+  role        PartyRole
+  contactInfo String?
+  createdAt   DateTime  @default(now())
+
+  matter Matter @relation(fields: [matterId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, matterId])
+}
+
+model MatterLawyer {
+  id        String           @id @default(uuid()) @db.Uuid
+  tenantId  String           @db.Uuid
+  matterId  String           @db.Uuid
+  userId    String           @db.Uuid
+  role      MatterLawyerRole @default(ASSISTANT)
+  createdAt DateTime         @default(now())
+
+  matter Matter @relation(fields: [matterId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, matterId, userId])
+  @@index([tenantId, userId])
+}
+
+model MatterAccess {
+  id          String            @id @default(uuid()) @db.Uuid
+  tenantId    String            @db.Uuid
+  matterId    String            @db.Uuid
+  userId      String            @db.Uuid
+  accessLevel MatterAccessLevel @default(VIEW)
+  createdAt   DateTime          @default(now())
+
+  @@unique([tenantId, matterId, userId])
+  @@index([tenantId, userId])
+}
+
+model MatterMilestone {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  matterId    String    @db.Uuid
+  name        String
+  dueAt       DateTime?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  matter Matter @relation(fields: [matterId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, matterId])
+}
+
+model MatterTask {
+  id          String     @id @default(uuid()) @db.Uuid
+  tenantId    String     @db.Uuid
+  matterId    String     @db.Uuid
+  title       String
+  description String?
+  assigneeId  String?    @db.Uuid
+  dueAt       DateTime?
+  status      TaskStatus @default(TODO)
+  priority    Priority   @default(NORMAL)
+  createdBy   String?    @db.Uuid
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  matter Matter @relation(fields: [matterId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, matterId])
+  @@index([tenantId, assigneeId])
+}
+
+model MatterNote {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  matterId   String   @db.Uuid
+  body       String
+  visibility String   @default("INTERNAL")
+  createdBy  String?  @db.Uuid
+  createdAt  DateTime @default(now())
+
+  matter Matter @relation(fields: [matterId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, matterId])
+}
+
+model MatterRelation {
+  id              String   @id @default(uuid()) @db.Uuid
+  tenantId        String   @db.Uuid
+  matterId        String   @db.Uuid
+  relatedMatterId String   @db.Uuid
+  type            String   @default("RELATED")
+  createdAt       DateTime @default(now())
+
+  @@unique([tenantId, matterId, relatedMatterId])
+  @@index([tenantId, matterId])
+}
+
+model CourtDiaryEntry {
+  id          String      @id @default(uuid()) @db.Uuid
+  tenantId    String      @db.Uuid
+  matterId    String?     @db.Uuid
+  courtId     String?     @db.Uuid
+  type        DiaryType
+  title       String
+  scheduledAt DateTime
+  location    String?
+  status      DiaryStatus @default(SCHEDULED)
+  reminderAt  DateTime?
+  escalatedAt DateTime?
+  adjournedTo DateTime?
+  notes       String?
+  createdBy   String?     @db.Uuid
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  matter Matter? @relation(fields: [matterId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, scheduledAt])
+  @@index([tenantId, matterId])
+}
+
+model CaseFile {
+  id             String             @id @default(uuid()) @db.Uuid
+  tenantId       String             @db.Uuid
+  matterId       String             @db.Uuid
+  filename       String
+  mimeType       String
+  sizeBytes      Int
+  storageKey     String
+  checksum       String?
+  category       String?
+  visibility     DocumentVisibility @default(INTERNAL)
+  retentionUntil DateTime?
+  uploadedBy     String?            @db.Uuid
+  createdAt      DateTime           @default(now())
+
+  matter Matter @relation(fields: [matterId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, matterId])
+}
+
+model TimeEntry {
+  id           String          @id @default(uuid()) @db.Uuid
+  tenantId     String          @db.Uuid
+  matterId     String          @db.Uuid
+  lawyerId     String?         @db.Uuid
+  date         DateTime
+  minutes      Int
+  activityType String          @default("GENERAL")
+  narrative    String
+  rateToea     Int
+  billable     Boolean         @default(true)
+  status       TimeEntryStatus @default(DRAFT)
+  clientRef    String?
+  invoiceId    String?         @db.Uuid
+  createdBy    String?         @db.Uuid
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  matter Matter @relation(fields: [matterId], references: [id])
+
+  @@unique([tenantId, clientRef])
+  @@index([tenantId, matterId])
+  @@index([tenantId, lawyerId, date])
+}
+
+model Disbursement {
+  id            String   @id @default(uuid()) @db.Uuid
+  tenantId      String   @db.Uuid
+  matterId      String   @db.Uuid
+  date          DateTime
+  description   String
+  amountToea    Int
+  gstApplicable Boolean  @default(true)
+  billable      Boolean  @default(true)
+  receiptRef    String?
+  invoiceId     String?  @db.Uuid
+  createdBy     String?  @db.Uuid
+  createdAt     DateTime @default(now())
+
+  matter Matter @relation(fields: [matterId], references: [id])
+
+  @@index([tenantId, matterId])
+}
+
+model Invoice {
+  id               String        @id @default(uuid()) @db.Uuid
+  tenantId         String        @db.Uuid
+  matterId         String?       @db.Uuid
+  clientId         String        @db.Uuid
+  number           String
+  type             InvoiceType   @default(INVOICE)
+  status           InvoiceStatus @default(DRAFT)
+  issueDate        DateTime?
+  dueDate          DateTime?
+  subtotalToea     Int           @default(0)
+  gstToea          Int           @default(0)
+  totalToea        Int           @default(0)
+  amountPaidToea   Int           @default(0)
+  gstRate          Int           @default(1000)
+  taxExempt        Boolean       @default(false)
+  notes            String?
+  relatedInvoiceId String?       @db.Uuid
+  createdBy        String?       @db.Uuid
+  approvedBy       String?       @db.Uuid
+  approvedAt       DateTime?
+  issuedAt         DateTime?
+  voidedAt         DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  matter      Matter?             @relation(fields: [matterId], references: [id])
+  lines       InvoiceLine[]
+  allocations PaymentAllocation[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, clientId])
+  @@index([tenantId, status])
+}
+
+model InvoiceLine {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @db.Uuid
+  invoiceId      String   @db.Uuid
+  lineType       LineType
+  description    String
+  quantity       Int      @default(1)
+  unitPriceToea  Int
+  amountToea     Int
+  gstToea        Int      @default(0)
+  timeEntryId    String?  @db.Uuid
+  disbursementId String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, invoiceId])
+}
+
+model Payment {
+  id            String        @id @default(uuid()) @db.Uuid
+  tenantId      String        @db.Uuid
+  clientId      String        @db.Uuid
+  amountToea    Int
+  allocatedToea Int           @default(0)
+  method        PaymentMethod @default(BANK_TRANSFER)
+  source        PaymentSource @default(CLIENT)
+  receivedAt    DateTime      @default(now())
+  reference     String?
+  notes         String?
+  createdBy     String?       @db.Uuid
+  createdAt     DateTime      @default(now())
+
+  allocations PaymentAllocation[]
+
+  @@index([tenantId, clientId])
+}
+
+model PaymentAllocation {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  paymentId  String   @db.Uuid
+  invoiceId  String   @db.Uuid
+  amountToea Int
+  createdAt  DateTime @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@index([tenantId, invoiceId])
+}
+
+model Retainer {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  clientId    String   @db.Uuid
+  matterId    String?  @db.Uuid
+  amountToea  Int
+  balanceToea Int
+  receivedAt  DateTime @default(now())
+  status      String   @default("ACTIVE")
+  reference   String?
+  createdBy   String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId, clientId])
+}
+
+model TrustAccount {
+  id                  String   @id @default(uuid()) @db.Uuid
+  tenantId            String   @db.Uuid
+  name                String
+  bankName            String?
+  accountNumberMasked String?
+  openingBalanceToea  Int      @default(0)
+  active              Boolean  @default(true)
+  createdAt           DateTime @default(now())
+
+  entries TrustLedgerEntry[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model TrustLedgerEntry {
+  id               String           @id @default(uuid()) @db.Uuid
+  tenantId         String           @db.Uuid
+  trustAccountId   String           @db.Uuid
+  clientId         String           @db.Uuid
+  matterId         String?          @db.Uuid
+  type             TrustEntryType
+  amountToea       Int
+  direction        Int              @default(1)
+  status           TrustEntryStatus @default(PENDING)
+  reference        String?
+  description      String
+  balanceAfterToea Int?
+  createdBy        String?          @db.Uuid
+  approvedBy       String?          @db.Uuid
+  approvedAt       DateTime?
+  postedAt         DateTime?
+  reversesEntryId  String?          @db.Uuid
+  createdAt        DateTime         @default(now())
+
+  account TrustAccount @relation(fields: [trustAccountId], references: [id])
+
+  @@index([tenantId, clientId, createdAt])
+  @@index([tenantId, trustAccountId])
+}
+
+model BankReconciliation {
+  id                   String      @id @default(uuid()) @db.Uuid
+  tenantId             String      @db.Uuid
+  trustAccountId       String      @db.Uuid
+  statementDate        DateTime
+  statementBalanceToea Int
+  ledgerBalanceToea    Int
+  differenceToea       Int
+  status               ReconStatus @default(DRAFT)
+  notes                String?
+  signedOffBy          String?     @db.Uuid
+  signedOffAt          DateTime?
+  createdBy            String?     @db.Uuid
+  createdAt            DateTime    @default(now())
+
+  @@index([tenantId, trustAccountId])
+}
+
+model DocumentTemplate {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  name      String
+  category  String?
+  body      String
+  version   Int      @default(1)
+  active    Boolean  @default(true)
+  createdBy String?  @db.Uuid
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model Document {
+  id               String             @id @default(uuid()) @db.Uuid
+  tenantId         String             @db.Uuid
+  matterId         String?            @db.Uuid
+  templateId       String?            @db.Uuid
+  name             String
+  category         String?
+  storageKey       String
+  mimeType         String
+  sizeBytes        Int
+  version          Int                @default(1)
+  parentDocumentId String?            @db.Uuid
+  visibility       DocumentVisibility @default(INTERNAL)
+  contentText      String?
+  retentionUntil   DateTime?
+  createdBy        String?            @db.Uuid
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  versions DocumentVersion[]
+
+  @@index([tenantId, matterId])
+  @@index([tenantId, name])
+}
+
+model DocumentVersion {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @db.Uuid
+  documentId String   @db.Uuid
+  version    Int
+  storageKey String
+  sizeBytes  Int
+  checksum   String?
+  createdBy  String?  @db.Uuid
+  createdAt  DateTime @default(now())
+
+  document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, documentId, version])
+  @@index([tenantId, documentId])
+}
+
+model DocumentShare {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  documentId  String   @db.Uuid
+  userId      String?  @db.Uuid
+  clientId    String?  @db.Uuid
+  canDownload Boolean  @default(true)
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId, documentId])
+  @@index([tenantId, clientId])
+}
+
+model WorkflowDefinition {
+  id         String         @id @default(uuid()) @db.Uuid
+  tenantId   String         @db.Uuid
+  name       String
+  entityType WorkflowEntity
+  steps      Json           @default("[]")
+  active     Boolean        @default(true)
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+
+  @@unique([tenantId, name])
+  @@index([tenantId, entityType])
+}
+
+model WorkflowInstance {
+  id           String         @id @default(uuid()) @db.Uuid
+  tenantId     String         @db.Uuid
+  definitionId String         @db.Uuid
+  entityType   WorkflowEntity
+  entityId     String         @db.Uuid
+  status       WorkflowStatus @default(PENDING)
+  currentStep  Int            @default(0)
+  initiatedBy  String?        @db.Uuid
+  dueAt        DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  steps WorkflowStep[]
+
+  @@index([tenantId, entityType, entityId])
+}
+
+model WorkflowStep {
+  id           String     @id @default(uuid()) @db.Uuid
+  tenantId     String     @db.Uuid
+  instanceId   String     @db.Uuid
+  stepNo       Int
+  name         String
+  approverRole Role?
+  assigneeId   String?    @db.Uuid
+  status       StepStatus @default(PENDING)
+  decision     String?
+  comment      String?
+  decidedAt    DateTime?
+  dueAt        DateTime?
+  createdAt    DateTime   @default(now())
+
+  instance WorkflowInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, instanceId])
+  @@index([tenantId, assigneeId, status])
+}
+
+model ClientPortalLink {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  clientId  String   @db.Uuid
+  userId    String   @db.Uuid
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, userId])
+  @@index([tenantId, clientId])
+}
+
+model AppointmentRequest {
+  id          String            @id @default(uuid()) @db.Uuid
+  tenantId    String            @db.Uuid
+  clientId    String            @db.Uuid
+  matterId    String?           @db.Uuid
+  requestedBy String?           @db.Uuid
+  preferredAt DateTime
+  status      AppointmentStatus @default(REQUESTED)
+  notes       String?
+  response    String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([tenantId, clientId])
+}
+
+model Enquiry {
+  id          String        @id @default(uuid()) @db.Uuid
+  tenantId    String        @db.Uuid
+  clientId    String        @db.Uuid
+  userId      String?       @db.Uuid
+  subject     String
+  body        String
+  status      EnquiryStatus @default(OPEN)
+  response    String?
+  respondedBy String?       @db.Uuid
+  respondedAt DateTime?
+  createdAt   DateTime      @default(now())
+
+  @@index([tenantId, clientId])
+}
+
+model Message {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  threadId    String?   @db.Uuid
+  senderId    String    @db.Uuid
+  recipientId String?   @db.Uuid
+  matterId    String?   @db.Uuid
+  body        String
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([tenantId, recipientId])
+  @@index([tenantId, threadId])
+}
+
+model Meeting {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  matterId  String?  @db.Uuid
+  title     String
+  startsAt  DateTime
+  endsAt    DateTime
+  location  String?
+  attendees String[] @default([])
+  notes     String?
+  createdBy String?  @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, startsAt])
+}
+
+model EmailLog {
+  id        String      @id @default(uuid()) @db.Uuid
+  tenantId  String      @db.Uuid
+  toAddress String
+  subject   String
+  body      String
+  status    EmailStatus @default(QUEUED)
+  error     String?
+  sentAt    DateTime?
+  createdBy String?     @db.Uuid
+  createdAt DateTime    @default(now())
 
   @@index([tenantId, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  tenantId  String           @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType @default(INFO)
+  title     String
+  body      String?
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  @@index([tenantId, userId, readAt])
+}
+
+model AiInteraction {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  userId      String    @db.Uuid
+  kind        AiKind
+  matterId    String?   @db.Uuid
+  prompt      String
+  output      String
+  model       String?
+  provider    String?
+  sources     Json      @default("[]")
+  status      AiStatus  @default(DRAFT)
+  acceptedBy  String?   @db.Uuid
+  acceptedAt  DateTime?
+  discardedBy String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+
+  @@index([tenantId, matterId])
+  @@index([tenantId, userId])
+}
+
+model SignatureRequest {
+  id          String          @id @default(uuid()) @db.Uuid
+  tenantId    String          @db.Uuid
+  matterId    String?         @db.Uuid
+  documentId  String?         @db.Uuid
+  provider    String          @default("stub")
+  providerRef String?
+  signers     Json            @default("[]")
+  status      SignatureStatus @default(PENDING)
+  createdBy   String?         @db.Uuid
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@index([tenantId, matterId])
+}
+
+model PaymentWebhookEvent {
+  id          String        @id @default(uuid()) @db.Uuid
+  tenantId    String        @db.Uuid
+  provider    String
+  eventId     String?
+  payload     Json
+  signatureOk Boolean       @default(false)
+  status      WebhookStatus @default(RECEIVED)
+  error       String?
+  createdAt   DateTime      @default(now())
+
+  @@unique([tenantId, provider, eventId])
+  @@index([tenantId, createdAt])
+}
+
+model ApiKey {
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String    @db.Uuid
+  name       String
+  prefix     String
+  keyHash    String    @unique
+  scopes     String[]  @default([])
+  createdBy  String?   @db.Uuid
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([tenantId])
+}
+
+model SubscriptionPlan {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique
+  name      String
+  priceToea Int      @default(0)
+  interval  String   @default("MONTHLY")
+  limits    Json     @default("{}")
+  features  Json     @default("[]")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @db.Uuid
+  planCode           String
+  status             SubscriptionStatus @default(TRIAL)
+  trialEndsAt        DateTime?
+  currentPeriodStart DateTime           @default(now())
+  currentPeriodEnd   DateTime?
+  seats              Int                @default(1)
+  cancelledAt        DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  plan SubscriptionPlan @relation(fields: [planCode], references: [code])
+
+  @@index([tenantId])
+}
+
+model UsageRecord {
+  id          String      @id @default(uuid()) @db.Uuid
+  tenantId    String      @db.Uuid
+  metric      UsageMetric
+  quantity    Int
+  periodStart DateTime
+  periodEnd   DateTime
+  createdAt   DateTime    @default(now())
+
+  @@index([tenantId, metric, periodStart])
+}
+
+model SubscriptionInvoice {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  number      String    @unique
+  amountToea  Int
+  gstToea     Int       @default(0)
+  totalToea   Int
+  status      String    @default("ISSUED")
+  periodStart DateTime
+  periodEnd   DateTime
+  paidAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([tenantId])
+}
+
+model SupportTicket {
+  id         String              @id @default(uuid()) @db.Uuid
+  tenantId   String              @db.Uuid
+  subject    String
+  body       String
+  status     SupportTicketStatus @default(OPEN)
+  priority   Priority            @default(NORMAL)
+  createdBy  String?             @db.Uuid
+  assignedTo String?             @db.Uuid
+  resolution String?
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  @@index([tenantId, status])
+}
+
+model ImpersonationSession {
+  id               String              @id @default(uuid()) @db.Uuid
+  tenantId         String              @db.Uuid
+  adminUserId      String              @db.Uuid
+  targetUserId     String              @db.Uuid
+  status           ImpersonationStatus @default(REQUESTED)
+  consentGrantedBy String?             @db.Uuid
+  consentReference String?
+  consentGrantedAt DateTime?
+  reason           String
+  startedAt        DateTime?
+  endedAt          DateTime?
+  createdAt        DateTime            @default(now())
+
+  @@index([tenantId])
 }
