@@ -49,13 +49,16 @@ All routes except `/api/health` require `Authorization: Bearer <ADMIN_TOKEN>`.
 | --- | --- | --- |
 | GET | `/api/health` | Liveness plus database check |
 | GET | `/api/tenants` | List firms |
-| POST | `/api/tenants` | Create a firm |
+| POST | `/api/tenants` | Create a firm (writes a `TENANT_CREATED` audit entry) |
 | GET | `/api/tenants/:id` | Firm details and counts |
 | GET | `/api/tenants/:id/members` | Members (RLS scoped) |
-| POST | `/api/tenants/:id/members` | Add a member |
+| POST | `/api/tenants/:id/members` | Add a member (writes a `MEMBER_ADDED` audit entry) |
 | GET | `/api/tenants/:id/audit` | Latest 100 audit entries (RLS scoped) |
 | POST | `/api/tenants/:id/audit` | Append an audit entry |
 | GET | `/api/users` | List users (never returns password hashes) |
+
+Every mutation writes an append-only `AuditLog` entry inside the tenant's RLS
+scope; the audit log cannot be updated or deleted (enforced by a trigger).
 
 ## Run locally with Docker
 
