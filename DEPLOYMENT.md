@@ -221,28 +221,43 @@ for a small firm or an evaluation; use Option A for production.
    | Name | Value |
    | --- | --- |
    | `ADMIN_TOKEN` | `openssl rand -hex 32` (required) |
-   | `EMBEDDED_DB` | `true` (required) |
+   | `EMBEDDED_DB` | `true` (required; `1` and `yes` are accepted too, case-insensitively) |
    | `SEED_DEMO` | `true` (optional) |
    | `APP_DB_PASSWORD` | optional; generated and stored on the volume if omitted |
 
 3. Add **Persistent Storage** as a **volume** mounted at
    `/var/lib/postgresql/data`. Without it the database is recreated on every
-   deploy. If you use a bind mount instead, `chown -R 1000:1000` the host
-   directory so the non-root `node` user can write to it.
+   deploy.
+
+   **Volume ownership.** The image starts as root only to take ownership of
+   this mount and then drops to the unprivileged `node` user (uid 1000) before
+   it initialises PostgreSQL and starts the API, so no long-running process
+   runs as root. If the volume already exists and is owned by `root:root` —
+   which is what happens when Docker created it while an older image (with no
+   `/var/lib/postgresql/data` directory) was running — it is `chown`ed to
+   `node` on startup automatically and the deploy recovers by itself. If you
+   prefer to start clean instead, **delete and recreate the volume** and let a
+   fresh one be initialised (this discards the data on it). A bind mount whose
+   host filesystem refuses `chown` cannot be fixed automatically; run
+   `chown -R 1000:1000 <host-dir>` once in that case.
 4. Turn **off** rolling updates for this resource (**Advanced → Rolling
    Updates**). A rolling deploy starts the new container before stopping the old
    one, and the second PostgreSQL cannot open a data directory that the first
    one still holds locked. With rolling updates off, Coolify stops the old
    container first; expect a few seconds of downtime per deploy.
 5. Set the domain to `https://app.yourdomain`, port `3000`.
-6. Deploy. The first boot logs `initialising embedded PostgreSQL` once, then
-   `[init-db] done` and `[entrypoint] starting API on port 3000`. Later boots
-   reuse the existing data directory.
+6. Deploy. On a root-owned volume the first boot logs `fixing ownership of
+   /var/lib/postgresql/data -> node (uid 1000)` and `dropping privileges to
+   node`, then `initialising embedded PostgreSQL` once, then `[init-db] done`
+   and `[entrypoint] starting API on port 3000`. Later boots skip the `chown`
+   and the `initdb` and reuse the existing data directory.
 
 The database itself lives in `/var/lib/postgresql/data/pg`, a subdirectory,
 because `initdb` refuses a mount point that already contains files. The
 generated application password is kept in
-`/var/lib/postgresql/data/.app_db_password`.
+`/var/lib/postgresql/data/.app_db_password`. The container healthcheck runs
+`gosu node curl /api/health` and allows a 180-second start period, which is
+enough for `initdb`, migrations, and the optional seed.
 
 ## 7. First login and verification
 
@@ -350,7 +365,8 @@ API a plain start command.
 | Deployment fails at compose parse | Missing required env var | Set `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `ADMIN_TOKEN` |
 | `missing required environment variables: MIGRATE_DATABASE_URL ...` | You deployed an **Application (Dockerfile)** resource, which has no database | Add a PostgreSQL resource and set `DATABASE_URL` + `MIGRATE_DATABASE_URL` (Option B), or deploy `docker-compose.yml` as a **Docker Compose** resource (Option A) |
 | `initdb: directory ... exists but is not empty` | A stale volume from an older layout | Delete the volume and redeploy; data now lives in `/var/lib/postgresql/data/pg` |
-| `... is not writable by uid 1000` | Bind mount owned by root | `chown -R 1000:1000 <host-dir>` or use a Docker volume |
+| 503, container exits with `mkdir: cannot create directory '/var/lib/postgresql/data/pg': Permission denied` | The data volume was created root-owned by an older image | Fixed: the entrypoint now `chown`s the volume to `node` and drops privileges. Redeploy on the current image, or delete and recreate the volume |
+| `... is not writable by uid 1000` | A bind mount (or read-only volume) that could not be `chown`ed | Docker volumes are re-owned automatically; for a bind mount run `chown -R 1000:1000 <host-dir>` or delete and recreate the volume |
 | `Coolify warns the healthcheck needs curl or wget` | Runtime image had no HTTP client | Fixed: the image now installs `curl`; redeploy |
 | App restarts with `Missing required environment variable` | A required var is empty | Check all three secrets are set at runtime scope |
 | `password authentication failed for user "app_user"` | Role password out of sync | Restart the app; the entrypoint runs `ALTER ROLE` |
