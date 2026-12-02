@@ -47,7 +47,7 @@ All routes except `/api/health` require `Authorization: Bearer <ADMIN_TOKEN>`.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/api/health` | Liveness plus database check |
+| GET | `/api/health` | Liveness plus database check (verifies `app_user` can read `Tenant`) |
 | GET | `/api/tenants` | List firms |
 | POST | `/api/tenants` | Create a firm (writes a `TENANT_CREATED` audit entry) |
 | GET | `/api/tenants/:id` | Firm details and counts |
@@ -59,6 +59,40 @@ All routes except `/api/health` require `Authorization: Bearer <ADMIN_TOKEN>`.
 
 Every mutation writes an append-only `AuditLog` entry inside the tenant's RLS
 scope; the audit log cannot be updated or deleted (enforced by a trigger).
+
+### Health check
+
+`GET /api/health` returns `200 {"status":"ok","db":"ok","tenants":<n>}` when the
+API can connect to PostgreSQL **and** `app_user` can read the `Tenant` table. It
+returns `503 {"status":"degraded","db":"unreachable"}` otherwise. The check
+deliberately reads a real table rather than `SELECT 1`, so a missing RLS grant
+(which would cause `500` on `/api/tenants`) surfaces at the health endpoint and
+fails the container health check.
+
+### Errors
+
+Server errors return a generic `{"error":"Internal server error"}` (or
+`{"error":"Database error"}` for Prisma query failures) with **no stack trace or
+internal detail**. The full error — including the Prisma error code — is logged
+server-side at `error` level. Set `LOG_LEVEL=debug` for more detail; never
+expose logs publicly.
+
+## Environment variables
+
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `ADMIN_TOKEN` | yes | — | Bearer token for all `/api/*` routes except `/api/health`. Generate with `openssl rand -hex 32`. |
+| `DATABASE_URL` | yes (unless `EMBEDDED_DB=true`) | — | Connection string for `app_user`, e.g. `postgresql://app_user:pw@db:5432/deepslegal?schema=public`. |
+| `MIGRATE_DATABASE_URL` | yes (unless `EMBEDDED_DB=true`) | — | Connection string for `migrator`, used to run migrations and apply RLS. |
+| `EMBEDDED_DB` | no | `false` | Set to `true`/`1`/`yes` to run PostgreSQL inside the container. `DATABASE_URL` and `MIGRATE_DATABASE_URL` are then auto-generated. |
+| `APP_DB_PASSWORD` | no | auto-generated | Password for `app_user` in embedded mode; stored on the volume if not set. |
+| `APP_DB_USER` | no | `app_user` | Non-superuser role the API connects as. |
+| `POSTGRES_DB` | no | `deepslegal` | Database name (embedded mode). |
+| `PGPORT` | no | `5432` | PostgreSQL port (embedded mode). |
+| `PORT` | no | `3000` | HTTP port the API listens on. |
+| `HOST` | no | `0.0.0.0` | Bind address. |
+| `LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, `error`. |
+| `SEED_DEMO` | no | `false` | Set to `true` to create a demo firm/user on first boot. Idempotent. |
 
 ## Run locally with Docker
 
