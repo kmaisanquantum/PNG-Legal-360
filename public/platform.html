@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DeepsLegal360 · Platform console</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <section id="platform-auth" class="auth">
+      <div class="auth-card">
+        <div class="brand-large">DS</div>
+        <h1>Deeps Systems <span>console</span></h1>
+        <p class="lede">Super-admin console for DeepsLegal360 tenant operations.</p>
+        <form id="platform-login" class="stack">
+          <label>Platform token<input name="token" type="password" required /></label>
+          <button class="primary" type="submit">Open console</button>
+          <p id="platform-error" class="error"></p>
+        </form>
+        <p class="fineprint">Impersonation requires explicit written consent from the tenant administrator and is fully audited.</p>
+        <a class="link" href="/">Back to practice management</a>
+      </div>
+    </section>
+    <div id="platform-app" class="shell hidden">
+      <aside class="sidebar">
+        <div class="brand"><div class="mark small">DS</div><div><strong>Deeps Systems</strong><small>Platform console</small></div></div>
+        <nav class="nav">
+          <a href="#overview" class="active">Overview</a>
+          <a href="#tenants">Tenants</a>
+          <a href="#tickets">Support tickets</a>
+          <a href="#impersonation">Impersonation</a>
+        </nav>
+        <div class="sidebar-foot"><button id="platform-logout" class="ghost full">Sign out</button></div>
+      </aside>
+      <div class="main">
+        <header class="topbar"><strong>DeepsLegal360 platform</strong><div class="top-actions"><span id="platform-status" class="pill">Connected</span></div></header>
+        <main id="platform-view" class="view"></main>
+      </div>
+    </div>
+    <div id="platform-toast" class="toast hidden"></div>
+    <script src="/platform.js"></script>
+  </body>
+</html>

@@ -4,13 +4,15 @@ This guide deploys the repository as a two-container stack: a Node/TypeScript AP
 (which also serves the web dashboard) and PostgreSQL 16, orchestrated by Coolify
 on an Ubuntu server at Vultr.
 
-> **Read this first — scope.** The repository is a Phase 1 foundation. What is
-> deployable today is: tenancy tables, row-level security (RLS), an append-only
-> audit log, a small HTTP API, and a web dashboard to exercise them. There is
-> **no user login, no clients, no matters, and no billing engine yet**. Do not
-> put real client or trust-account data on this deployment until the roadmap in
-> `README.md` lands auth and per-user authorisation. See
-> [Security limitations](#security-limitations).
+> **Read this first — scope.** DeepsLegal360 now ships all five phases:
+> email/password authentication with optional TOTP, clients and matters,
+> billing and segregated trust accounting, documents, workflows, the client
+> portal, reports, AI assistance, integrations and the Deeps Systems platform
+> console. Before real client data goes in, replace the demo firm, rotate every
+> secret, configure off-site backups, integrate a real payment/e-signature
+> provider, and have a qualified PNG lawyer and accountant validate GST, trust
+> and limitation rules. See [Security limitations](#security-limitations) and
+> [Known limitations](docs/KNOWN_LIMITATIONS.md).
 
 ## Architecture
 
@@ -115,10 +117,15 @@ password manager:
 ```bash
 openssl rand -hex 32   # POSTGRES_PASSWORD
 openssl rand -hex 32   # APP_DB_PASSWORD  (must differ from the above)
+openssl rand -hex 32   # SESSION_SECRET
 openssl rand -hex 32   # ADMIN_TOKEN
+openssl rand -hex 32   # PLATFORM_ADMIN_TOKEN (optional, separate)
 ```
 
-`ADMIN_TOKEN` is the only gate on the API in Phase 1. Treat it like a password.
+`SESSION_SECRET` signs session cookies. `ADMIN_TOKEN` is a bootstrap and
+platform-console credential only; tenant users sign in with email, password and
+optional TOTP. `PLATFORM_ADMIN_TOKEN`, when set, replaces `ADMIN_TOKEN` for
+`/api/platform/*`. Treat every value like a password.
 
 ## 6. Deploy the stack
 
@@ -139,9 +146,10 @@ This deploys the app and its database together with either one click.
 
    ```
    POSTGRES_PASSWORD = <the first secret>
-   APP_DB_PASSWORD  = <the second secret>
-   ADMIN_TOKEN      = <the third secret>
-   SEED_DEMO        = true
+   APP_DB_PASSWORD   = <the second secret>
+   SESSION_SECRET    = <the third secret>
+   ADMIN_TOKEN       = <the fourth secret>
+   SEED_DEMO         = true
    ```
 
    Optional: `POSTGRES_USER`, `POSTGRES_DB`, `APP_DB_USER`, `LOG_LEVEL`.
@@ -193,6 +201,7 @@ separately.
    MIGRATE_DATABASE_URL = <the internal URL Coolify gave you for the database>
    APP_DB_USER          = app_user
    APP_DB_PASSWORD      = <APP_DB_PASSWORD>
+   SESSION_SECRET       = <SESSION_SECRET>
    ADMIN_TOKEN          = <ADMIN_TOKEN>
    SEED_DEMO            = true
    ```
@@ -220,7 +229,8 @@ for a small firm or an evaluation; use Option A for production.
 
    | Name | Value |
    | --- | --- |
-   | `ADMIN_TOKEN` | `openssl rand -hex 32` (required) |
+   | `SESSION_SECRET` | `openssl rand -hex 32` (required) |
+   | `ADMIN_TOKEN` | `openssl rand -hex 32` (required for bootstrap/platform) |
    | `EMBEDDED_DB` | `true` (required; `1` and `yes` are accepted too, case-insensitively) |
    | `SEED_DEMO` | `true` (optional) |
    | `APP_DB_PASSWORD` | optional; generated and stored on the volume if omitted |
@@ -261,23 +271,24 @@ enough for `initdb`, migrations, and the optional seed.
 
 ## 7. First login and verification
 
-1. Open `https://app.yourdomain` and paste `ADMIN_TOKEN`.
-2. You should see the demo firm, its member, and its audit entries.
+1. Open `https://app.yourdomain`. Sign in with a seeded demo user, for example
+   `meri.kila@kumullegal.pg` / `DemoPass1234!`, firm slug `kumul-legal`.
+2. Check the dashboard, clients, matters, billing, trust, documents and reports.
 3. Verify from any machine:
 
    ```bash
    curl -s https://app.yourdomain/api/health
-   # {"status":"ok","db":"ok"}
+   # {"status":"ok","db":"ok","tenants":1}
 
-   curl -s -o /dev/null -w '%{http_code}\n' https://app.yourdomain/api/tenants
-   # 401  (no token)
+   curl -s -o /dev/null -w '%{http_code}\n' https://app.yourdomain/api/platform/tenants
+   # 401  (no platform token)
 
-   curl -s -H "Authorization: Bearer $ADMIN_TOKEN" \
-     https://app.yourdomain/api/tenants
+   curl -s -H "X-Platform-Token: $PLATFORM_ADMIN_TOKEN" \
+     https://app.yourdomain/api/platform/tenants
    ```
 
-4. If `SEED_DEMO=true`, delete the demo data once you are done exploring (see
-   below) and set `SEED_DEMO=false` for the next deployment.
+4. Change every demo password, remove demo users, and set `SEED_DEMO=false`
+   before production. The demo firm is only for evaluation.
 
 ## 8. Turning off the demo seed and demo data
 
@@ -362,7 +373,7 @@ API a plain start command.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Deployment fails at compose parse | Missing required env var | Set `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `ADMIN_TOKEN` |
+| Deployment fails at compose parse | Missing required env var | Set `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `SESSION_SECRET`, `ADMIN_TOKEN` |
 | `missing required environment variables: MIGRATE_DATABASE_URL ...` | You deployed an **Application (Dockerfile)** resource, which has no database | Add a PostgreSQL resource and set `DATABASE_URL` + `MIGRATE_DATABASE_URL` (Option B), or deploy `docker-compose.yml` as a **Docker Compose** resource (Option A) |
 | `initdb: directory ... exists but is not empty` | A stale volume from an older layout | Delete the volume and redeploy; data now lives in `/var/lib/postgresql/data/pg` |
 | 503, container exits with `mkdir: cannot create directory '/var/lib/postgresql/data/pg': Permission denied` | The data volume was created root-owned by an older image | Fixed: the entrypoint now `chown`s the volume to `node` and drops privileges. Redeploy on the current image, or delete and recreate the volume |
@@ -371,7 +382,7 @@ API a plain start command.
 | App restarts with `Missing required environment variable` | A required var is empty | Check all three secrets are set at runtime scope |
 | `password authentication failed for user "app_user"` | Role password out of sync | Restart the app; the entrypoint runs `ALTER ROLE` |
 | API returns 500 `permission denied for table` | RLS grants not applied | Redeploy; check `[init-db] applying row-level security` in logs |
-| 401 on every API call | Token mismatch | Use the exact `ADMIN_TOKEN` value |
+| 401 on every API call | Session expired, or wrong platform token | Sign in again for tenant calls; use the exact `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` for `/api/platform/*` |
 | Certificate fails | DNS not pointing at the server, or port 80 blocked | Fix DNS/firewall, then retry HTTPS in Coolify |
 | `no space left on device` | Docker images and volumes | `docker system prune -af` and resize the disk |
 | Healthcheck failing but app logs look fine | App not listening on 3000 | Confirm `PORT=3000` and the container is `expose`d |
@@ -380,25 +391,33 @@ API a plain start command.
 
 These are properties of the current code, not deployment mistakes:
 
-- **No user authentication.** Anyone with `ADMIN_TOKEN` has full API access.
-- **No per-user authorisation.** The token holder can list every tenant
-  (`GET /api/tenants`) and act as any tenant. RLS isolates tenant *data* for
-  correctly scoped queries; it does not authenticate the caller.
-- **No database TLS.** Traffic between app and database stays on the private
-  Docker network. Fine on a single host; revisit if the database moves.
+- **Tenant users authenticate with email and password.** Passwords are Argon2id.
+  Optional TOTP MFA is per user. There is no firm-wide MFA enforcement yet.
+- **Platform access is separate.** `/api/platform/*` uses
+  `PLATFORM_ADMIN_TOKEN` (or `ADMIN_TOKEN`). Keep it out of tenant browsers and
+  rotate it after any exposure. Impersonation requires recorded tenant consent
+  and is fully audited.
+- **RLS is the tenant boundary.** The API connects as `app_user`, which is not
+  the schema owner and not a superuser. Never grant it ownership, `SUPERUSER` or
+  `BYPASSRLS`.
+- **No database TLS by default.** Traffic between app and database stays on the
+  private Docker network. Enable TLS if the database moves off-host.
 - **Embedded mode puts the database in the app container.** It listens on
   `127.0.0.1` only, but a container compromise reaches both the app and its
   data. Prefer Option A for production.
-- **Audit rows are append-only but not tamper-proof** against a database
-  superuser.
-- **Demo credentials are placeholders** (`passwordHash = "!disabled"`).
-- **Not a billing system yet.** No money, tax, trust ledger, or court rules are
-  implemented.
+- **Audit rows are append-only for the app role** but a database superuser can
+  still alter them. Restrict superuser access and keep off-site backups.
+- **Demo credentials are public.** Remove demo users and set `SEED_DEMO=false`
+  before production.
+- **Payment, e-signature and court adapters are stubs.** Webhook signature
+  verification and API contracts are implemented and tested, but no live
+  provider is connected.
+- **GST, trust, court and limitation rules are configuration.** They are not
+  legal or accounting advice. Have qualified PNG professionals validate them.
 
-Before handling real client data, add authentication and per-request
-authorisation (mapping the logged-in user to a `Membership`), rotate
-`ADMIN_TOKEN` out entirely, enable database TLS, and have a PNG-qualified
-lawyer and accountant validate the trust and tax rules.
+Before handling real client data: replace the demo firm, rotate all secrets,
+enable HTTPS, configure encrypted off-site backups and test a restore, connect a
+real payment and e-signature provider, and run a penetration test.
 
 ## 12. Teardown
 

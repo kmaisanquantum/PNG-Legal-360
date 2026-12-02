@@ -1,0 +1,42 @@
+import type { FastifyInstance } from "fastify";
+import { registerHealthRoutes } from "./health";
+import { registerAuthRoutes } from "./auth";
+import { registerTenantRoutes } from "./tenant";
+import { registerClientRoutes } from "./clients";
+import { registerLawyerRoutes } from "./lawyers";
+import { registerMatterRoutes } from "./matters";
+import { registerDiaryRoutes } from "./diary";
+import { registerFileRoutes } from "./files";
+import { registerBillingRoutes } from "./billing";
+import { registerTrustRoutes } from "./trust";
+import { registerDocumentRoutes } from "./documents";
+import { registerWorkflowRoutes } from "./workflows";
+import { registerPortalRoutes } from "./portal";
+import { registerCommsRoutes } from "./comms";
+import { registerReportRoutes } from "./reports";
+import { registerAiRoutes } from "./ai";
+import { registerIntegrationRoutes } from "./integrations";
+import { registerSaasRoutes } from "./saas";
+import { registerPlatformRoutes } from "./platform";
+
+export async function registerApi(app: FastifyInstance) {
+  await registerHealthRoutes(app);
+  await registerAuthRoutes(app);
+  await registerTenantRoutes(app);
+  await registerClientRoutes(app);
+  await registerLawyerRoutes(app);
+  await registerMatterRoutes(app);
+  await registerDiaryRoutes(app);
+  await registerFileRoutes(app);
+  await registerBillingRoutes(app);
+  await registerTrustRoutes(app);
+  await registerDocumentRoutes(app);
+  await registerWorkflowRoutes(app);
+  await registerPortalRoutes(app);
+  await registerCommsRoutes(app);
+  await registerReportRoutes(app);
+  await registerAiRoutes(app);
+  await registerIntegrationRoutes(app);
+  await registerSaasRoutes(app);
+  await registerPlatformRoutes(app);
+}
