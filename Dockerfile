@@ -14,9 +14,10 @@ RUN npx --no-install prisma generate && npx --no-install tsc -p tsconfig.build.j
 
 FROM node:20-bookworm-slim AS runtime
 WORKDIR /app
-ENV NODE_ENV=production PRISMA_HIDE_UPDATE_MESSAGE=1 PORT=3000
+ENV NODE_ENV=production PRISMA_HIDE_UPDATE_MESSAGE=1 PORT=3000 \
+    PGDATA=/var/lib/postgresql/data/pg
 RUN apt-get update \
- && apt-get install -y --no-install-recommends postgresql-client curl ca-certificates openssl \
+ && apt-get install -y --no-install-recommends postgresql curl ca-certificates openssl \
  && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
@@ -28,10 +29,12 @@ COPY --from=build /app/dist ./dist
 ENV DATABASE_URL="postgresql://build:build@localhost:5432/build"
 RUN npx --no-install prisma generate \
  && chmod +x scripts/*.sh \
- && chown -R node:node /app
+ && chown -R node:node /app \
+ && mkdir -p /var/lib/postgresql/data/pg \
+ && chown -R node:node /var/lib/postgresql
 ENV DATABASE_URL=""
 USER node
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=5 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=6 \
   CMD curl -fsS "http://127.0.0.1:${PORT:-3000}/api/health" >/dev/null || exit 1
 CMD ["./scripts/entrypoint.sh"]

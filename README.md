@@ -72,6 +72,28 @@ bootstrap is idempotent, so restarts are safe.
 
 Stop with `docker compose down`; add `-v` to delete the database volume.
 
+### Single container with embedded PostgreSQL
+
+For a one-container deployment (including a Coolify **Application** resource),
+set `EMBEDDED_DB=true`. PostgreSQL runs inside the container and stores its data
+on a volume.
+
+```bash
+docker build -t deepslegal360 .
+docker run -d --name deepslegal -p 3000:3000 \
+  -e ADMIN_TOKEN=change-me \
+  -e EMBEDDED_DB=true \
+  -e SEED_DEMO=true \
+  -v deepslegal-pg:/var/lib/postgresql/data \
+  deepslegal360
+```
+
+Mount `/var/lib/postgresql/data` or the database is recreated on every
+container start. Turn off rolling updates when you deploy this way, because a
+second container cannot open the same data directory while the first holds its
+lock. This mode is convenient for a small firm or an evaluation; the Compose
+stack keeps the database separate and is the better production choice.
+
 ## Run locally without Docker
 
 Requires Node 20+ and PostgreSQL 16.
