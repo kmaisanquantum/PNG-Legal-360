@@ -246,7 +246,7 @@ the CI run):
  Test Files  12 passed (12)
       Tests  67 passed (67)
    Start at  15:42:01
-   Duration  15.91s (transform 381ms, setup 0ms, collect 3.94s, tests 10.06s, environment 2ms, prepare 541ms)
+   Duration  16.88s (transform 414ms, setup 0ms, collect 4.13s, tests 10.77s, environment 2ms, prepare 563ms)
 ```
 
 Exit code: `TEST_EXIT=0`.
