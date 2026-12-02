@@ -58,6 +58,13 @@ publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
   `"type": "module"`, so the compiled output must stay CommonJS.
 - **`GET /api/tenants` is cross-tenant by design** in Phase 1 and is protected
   only by `ADMIN_TOKEN`. Do not expose it publicly.
+- **`EMBEDDED_DB=true` runs PostgreSQL inside the app container.** The cluster
+  lives in `$PGDATA` (default `/var/lib/postgresql/data/pg`, a subdirectory so
+  `initdb` sees an empty target), the generated `app_user` password is stored
+  in `/var/lib/postgresql/data/.app_db_password`, and the mount point must be
+  writable by uid 1000. The container still runs as `node`, never root.
+  Rolling updates must be disabled: two containers cannot share one PGDATA
+  because PostgreSQL locks the data directory.
 
 ## Migrations
 
@@ -84,7 +91,7 @@ DATABASE_URL="postgresql://app_user:<pw>@localhost:5432/deepslegal" npm test
 
 ## Deployment
 
-`DEPLOYMENT.md` is the Vultr + Coolify runbook. Key points: app and PostgreSQL
-run from `docker-compose.yml`; set `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, and
-`ADMIN_TOKEN`; assign the domain to the `app` service on port 3000; run one app
-replica because the entrypoint performs migrations.
+`DEPLOYMENT.md` is the Vultr + Coolify runbook with three options: Compose
+(recommended), an Application plus a managed PostgreSQL resource, and a single
+Application with `EMBEDDED_DB=true`. In all cases assign the domain to port
+3000 and run one replica because the entrypoint performs migrations.

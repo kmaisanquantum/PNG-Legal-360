@@ -168,8 +168,10 @@ This deploys the app and its database together with either one click.
 
 > **An Application (Dockerfile) resource does not include a database.** If you
 > created an *Application* and the deploy fails with
-> `missing required environment variables: MIGRATE_DATABASE_URL ...`, this is
-> the option to follow: add a PostgreSQL resource, then point the app at it.
+> `missing required environment variables: MIGRATE_DATABASE_URL ...`, either
+> add a PostgreSQL resource (this option) or use
+> [Option C](#option-c--single-container-with-embedded-postgresql) to run the
+> database inside the container.
 
 Use this if you want Coolify to manage the database lifecycle and backups
 separately.
@@ -199,6 +201,48 @@ separately.
    applies RLS. Using the database's superuser for migrations is fine: it is
    used only for DDL, while the API always connects as `app_user`.
 5. Set the domain for port `3000`, deploy, and check the logs as in Option A.
+
+### Option C — Single container with embedded PostgreSQL
+
+Use this when you want a single Coolify **Application** resource and no separate
+database resource. PostgreSQL runs inside the app container, backed by a volume.
+The entrypoint creates the `migrator` and `app_user` roles and applies RLS the
+same way as the other options, so tenant isolation still holds.
+
+Trade-offs: simplest to deploy, but the database shares the container with the
+app, so restarts affect both and it cannot scale independently. It is a good fit
+for a small firm or an evaluation; use Option A for production.
+
+1. Keep (or create) the **Application (Dockerfile)** resource:
+   repository `kmaisanquantum/PNG-Legal-360`, branch `main`, Dockerfile
+   `/Dockerfile`.
+2. Add these **Runtime** environment variables:
+
+   | Name | Value |
+   | --- | --- |
+   | `ADMIN_TOKEN` | `openssl rand -hex 32` (required) |
+   | `EMBEDDED_DB` | `true` (required) |
+   | `SEED_DEMO` | `true` (optional) |
+   | `APP_DB_PASSWORD` | optional; generated and stored on the volume if omitted |
+
+3. Add **Persistent Storage** as a **volume** mounted at
+   `/var/lib/postgresql/data`. Without it the database is recreated on every
+   deploy. If you use a bind mount instead, `chown -R 1000:1000` the host
+   directory so the non-root `node` user can write to it.
+4. Turn **off** rolling updates for this resource (**Advanced → Rolling
+   Updates**). A rolling deploy starts the new container before stopping the old
+   one, and the second PostgreSQL cannot open a data directory that the first
+   one still holds locked. With rolling updates off, Coolify stops the old
+   container first; expect a few seconds of downtime per deploy.
+5. Set the domain to `https://app.yourdomain`, port `3000`.
+6. Deploy. The first boot logs `initialising embedded PostgreSQL` once, then
+   `[init-db] done` and `[entrypoint] starting API on port 3000`. Later boots
+   reuse the existing data directory.
+
+The database itself lives in `/var/lib/postgresql/data/pg`, a subdirectory,
+because `initdb` refuses a mount point that already contains files. The
+generated application password is kept in
+`/var/lib/postgresql/data/.app_db_password`.
 
 ## 7. First login and verification
 
@@ -305,6 +349,8 @@ API a plain start command.
 | --- | --- | --- |
 | Deployment fails at compose parse | Missing required env var | Set `POSTGRES_PASSWORD`, `APP_DB_PASSWORD`, `ADMIN_TOKEN` |
 | `missing required environment variables: MIGRATE_DATABASE_URL ...` | You deployed an **Application (Dockerfile)** resource, which has no database | Add a PostgreSQL resource and set `DATABASE_URL` + `MIGRATE_DATABASE_URL` (Option B), or deploy `docker-compose.yml` as a **Docker Compose** resource (Option A) |
+| `initdb: directory ... exists but is not empty` | A stale volume from an older layout | Delete the volume and redeploy; data now lives in `/var/lib/postgresql/data/pg` |
+| `... is not writable by uid 1000` | Bind mount owned by root | `chown -R 1000:1000 <host-dir>` or use a Docker volume |
 | `Coolify warns the healthcheck needs curl or wget` | Runtime image had no HTTP client | Fixed: the image now installs `curl`; redeploy |
 | App restarts with `Missing required environment variable` | A required var is empty | Check all three secrets are set at runtime scope |
 | `password authentication failed for user "app_user"` | Role password out of sync | Restart the app; the entrypoint runs `ALTER ROLE` |
@@ -324,6 +370,9 @@ These are properties of the current code, not deployment mistakes:
   correctly scoped queries; it does not authenticate the caller.
 - **No database TLS.** Traffic between app and database stays on the private
   Docker network. Fine on a single host; revisit if the database moves.
+- **Embedded mode puts the database in the app container.** It listens on
+  `127.0.0.1` only, but a container compromise reaches both the app and its
+  data. Prefer Option A for production.
 - **Audit rows are append-only but not tamper-proof** against a database
   superuser.
 - **Demo credentials are placeholders** (`passwordHash = "!disabled"`).
