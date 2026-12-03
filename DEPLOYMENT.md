@@ -20,7 +20,7 @@ on an Ubuntu server at Vultr.
 Internet → Coolify proxy (Traefik, 80/443)
                 │
                 ▼
-        app  (node:20, port 3000)   ← GET /            dashboard
+        app  (node:22, port 3000)   ← GET /            dashboard
                 │                   ← GET /api/*       JSON API
                 │                   ← GET /api/health  liveness
                 ▼
