@@ -89,7 +89,7 @@ async function platformAudit(
 export async function registerPlatformRoutes(app: FastifyInstance) {
   app.post(
     "/api/platform/auth/login",
-    { config: { rateLimit: { max: 5, timeWindow: "15 minutes" } } },
+    { config: { rateLimit: { max: 10, timeWindow: "15 minutes" } } },
     async (request, reply) => {
       const body = parse(
         z.object({ email: zEmail, password: z.string().min(1).max(200) }),

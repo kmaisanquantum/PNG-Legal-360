@@ -254,6 +254,34 @@ describe("platform console", () => {
     }
   });
 
+  it("returns a retry hint when platform login is rate limited", async () => {
+    const previousPassword = config.platformAdminPassword;
+    config.platformAdminPassword = "rate-limit-test-password";
+    try {
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const response = await app.inject({
+          method: "POST",
+          url: "/api/platform/auth/login",
+          remoteAddress: "10.0.0.99",
+          payload: { email: config.platformAdminEmail, password: "wrong-password" },
+        });
+        expect(response.statusCode).toBe(401);
+      }
+
+      const limited = await app.inject({
+        method: "POST",
+        url: "/api/platform/auth/login",
+        remoteAddress: "10.0.0.99",
+        payload: { email: config.platformAdminEmail, password: "wrong-password" },
+      });
+      expect(limited.statusCode).toBe(429);
+      expect(limited.json().retryAfter).toBeGreaterThan(0);
+      expect(limited.json().error).toMatch(/Try again in/);
+    } finally {
+      config.platformAdminPassword = previousPassword;
+    }
+  });
+
   it("suspends and reactivates a tenant", async () => {
     const firm = await createFirm("ADMIN");
     const suspended = await app.inject({
