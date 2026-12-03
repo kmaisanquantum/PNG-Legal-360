@@ -86,7 +86,7 @@ accept `format=csv`.
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| GET | `/api/health` | none | Liveness and `SELECT 1` database check |
+| GET | `/api/health` | none | Liveness and `SELECT 1` database check; a 503 includes a Prisma `code` (for example `P1001` or `P2021`) |
 | GET | `/api/docs` | none in non-production | OpenAPI UI |
 | GET | `/api/docs/json` | none in non-production | OpenAPI document |
 
