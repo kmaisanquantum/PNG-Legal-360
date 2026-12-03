@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:20-bookworm-slim AS build
+FROM node:22-bookworm-slim AS build
 WORKDIR /app
 ENV NODE_ENV=development PRISMA_HIDE_UPDATE_MESSAGE=1
 COPY package.json package-lock.json ./
@@ -12,7 +12,7 @@ COPY tsconfig.json tsconfig.build.json ./
 ENV DATABASE_URL="postgresql://build:build@localhost:5432/build"
 RUN npx --no-install prisma generate && npx --no-install tsc -p tsconfig.build.json
 
-FROM node:20-bookworm-slim AS runtime
+FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production PRISMA_HIDE_UPDATE_MESSAGE=1 PORT=3000 \
     PGDATA=/var/lib/postgresql/data/pg

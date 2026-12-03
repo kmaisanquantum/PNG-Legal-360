@@ -18,7 +18,7 @@ New Guinea law firms. Built by Deeps Systems.
 
 ## Quick start (local)
 
-Requirements: Node 20+, PostgreSQL 16, `psql`, `openssl`.
+Requirements: Node 22+, PostgreSQL 16, `psql`, `openssl`.
 
 ```bash
 cp .env.example .env

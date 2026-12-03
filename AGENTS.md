@@ -77,6 +77,9 @@ publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
   needs tenant consent and writes audit rows.
 - **AI output is a draft.** Label it, cite documents in the same matter, and
   require an authorised user to accept before saving.
+- **Node 22 is required.** `@fastify/swagger-ui` pulls
+  `content-disposition@3.1.0`, whose `engines.node` is `>=22`. Docker and CI
+  must stay on Node 22; Node 20 logs `EBADENGINE` and is unsupported.
 - **Two tsconfigs.** `tsconfig.json` (ESNext/Bundler) is for Vitest;
   `tsconfig.build.json` emits CommonJS into `dist/`. The package has no
   `"type": "module"`.

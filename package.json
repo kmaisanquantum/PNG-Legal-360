@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "description": "DeepsLegal360 by Deeps Systems, Papua New Guinea",
+  "engines": {
+    "node": ">=22"
+  },
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
