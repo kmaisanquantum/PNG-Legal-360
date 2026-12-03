@@ -3,9 +3,11 @@ import { z } from "zod";
 import { config } from "../lib/config";
 import { prisma, withLookup, withTenant } from "../lib/tenant-db";
 import {
+  clearFailedLogins,
   createPlatformSession,
   createSession,
   hashPassword,
+  isLocked,
   PLATFORM_SESSION_COOKIE,
   requireAuth,
   requirePlatform,
@@ -13,23 +15,28 @@ import {
 } from "../lib/auth";
 import { badRequest, forbidden, notFound, unauthorized } from "../lib/errors";
 import { parse, zEmail, zUuid } from "../lib/validation";
-import { randomToken, safeEqual, sha256 } from "../lib/crypto";
+import { decryptSecret, encryptSecret, randomToken, safeEqual, sha256 } from "../lib/crypto";
+import { generateTotpSecret, otpauthUrl, verifyTotp } from "../lib/totp";
 import { audit } from "./helpers";
 import { ensureDefaultPlans } from "../services/subscription";
 
-async function platformAdminId(): Promise<string> {
+async function platformAdminUser() {
   let user = await prisma.user.findUnique({ where: { email: config.platformAdminEmail } });
   if (!user) {
     user = await prisma.user.create({
       data: {
         email: config.platformAdminEmail,
         name: "Deeps Systems Platform Admin",
-        passwordHash: await hashPassword(randomToken(32)),
+        passwordHash: await hashPassword(config.platformAdminPassword || randomToken(32)),
         status: "ACTIVE",
       },
     });
   }
-  return user.id;
+  return user;
+}
+
+async function platformAdminId(): Promise<string> {
+  return (await platformAdminUser()).id;
 }
 
 function matchesSecret(value: string, secret: string | undefined): boolean {
@@ -47,11 +54,29 @@ async function platformPasswordMatches(password: string): Promise<boolean> {
   if (config.platformAdminPassword) {
     return matchesSecret(password, config.platformAdminPassword);
   }
-  const token = process.env.PLATFORM_ADMIN_TOKEN ?? process.env.ADMIN_TOKEN;
-  if (matchesSecret(password, token)) return true;
+  const envToken = process.env.PLATFORM_ADMIN_TOKEN ?? process.env.ADMIN_TOKEN;
+  if (
+    (envToken && matchesSecret(password, envToken)) ||
+    matchesSecret(password, config.platformToken)
+  ) {
+    return true;
+  }
   const user = await prisma.user.findUnique({ where: { email: config.platformAdminEmail } });
   if (!user || user.status !== "ACTIVE") return false;
   return verifyPassword(user.passwordHash, password);
+}
+
+async function registerPlatformFailure(userId: string): Promise<void> {
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data: { failedAttempts: { increment: 1 } },
+  });
+  if (user.failedAttempts >= 20) {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { failedAttempts: 0, lockedUntil: new Date(Date.now() + 15 * 60 * 1000) },
+    });
+  }
 }
 
 async function impersonationTenant(id: string): Promise<string | null> {
@@ -92,15 +117,40 @@ export async function registerPlatformRoutes(app: FastifyInstance) {
     { config: { rateLimit: { max: 10, timeWindow: "15 minutes" } } },
     async (request, reply) => {
       const body = parse(
-        z.object({ email: zEmail, password: z.string().min(1).max(200) }),
+        z.object({
+          email: zEmail,
+          password: z.string().min(1).max(200),
+          totp: z.string().regex(/^\d{6}$/).optional(),
+        }),
         request.body
       );
       const emailMatches = body.email.toLowerCase() === config.platformAdminEmail.toLowerCase();
-      if (!emailMatches || !(await platformPasswordMatches(body.password))) {
+      if (!emailMatches) throw unauthorized("Invalid email or password");
+
+      const admin = await platformAdminUser();
+      if (admin.status !== "ACTIVE") throw unauthorized("Platform account is disabled");
+      if (isLocked(admin)) {
+        return reply.code(423).send({
+          error: "Platform account is temporarily locked after failed sign-in attempts.",
+          code: "ACCOUNT_LOCKED",
+        });
+      }
+      if (!(await platformPasswordMatches(body.password))) {
+        await registerPlatformFailure(admin.id);
         throw unauthorized("Invalid email or password");
       }
+      if (admin.mfaEnabled) {
+        if (!body.totp) {
+          return reply.code(401).send({ error: "MFA code required", code: "MFA_REQUIRED" });
+        }
+        if (!admin.mfaSecretEnc || !verifyTotp(decryptSecret(admin.mfaSecretEnc), body.totp)) {
+          await registerPlatformFailure(admin.id);
+          throw unauthorized("Invalid MFA code");
+        }
+      }
+      await clearFailedLogins(admin.id);
 
-      const token = createPlatformSession(config.platformAdminEmail);
+      const token = createPlatformSession(admin.email);
       reply.setCookie(PLATFORM_SESSION_COOKIE, token, {
         httpOnly: true,
         secure: config.isProduction,
@@ -108,7 +158,10 @@ export async function registerPlatformRoutes(app: FastifyInstance) {
         path: "/api/platform",
         maxAge: 8 * 60 * 60,
       });
-      return { user: { email: config.platformAdminEmail } };
+      return {
+        user: { email: admin.email, name: admin.name, mfaEnabled: admin.mfaEnabled },
+        mfaSetupRequired: !admin.mfaEnabled,
+      };
     }
   );
 
@@ -120,6 +173,48 @@ export async function registerPlatformRoutes(app: FastifyInstance) {
   app.post("/api/platform/auth/logout", async (_request, reply) => {
     reply.clearCookie(PLATFORM_SESSION_COOKIE, { path: "/api/platform" });
     return { ok: true };
+  });
+
+  app.post("/api/platform/auth/mfa/setup", async (request) => {
+    requirePlatform(request);
+    const admin = await platformAdminUser();
+    if (admin.mfaEnabled) throw badRequest("MFA is already enabled; disable it before re-enrolling");
+    const secret = generateTotpSecret();
+    await prisma.user.update({
+      where: { id: admin.id },
+      data: { mfaSecretEnc: encryptSecret(secret) },
+    });
+    return { secret, otpauth: otpauthUrl(secret, admin.email, "Deeps Systems Platform") };
+  });
+
+  app.post("/api/platform/auth/mfa/enable", async (request) => {
+    requirePlatform(request);
+    const body = parse(z.object({ code: z.string().regex(/^\d{6}$/) }), request.body);
+    const admin = await platformAdminUser();
+    if (!admin.mfaSecretEnc) throw badRequest("Start MFA setup first");
+    if (!verifyTotp(decryptSecret(admin.mfaSecretEnc), body.code)) throw badRequest("Invalid MFA code");
+    await prisma.user.update({ where: { id: admin.id }, data: { mfaEnabled: true } });
+    return { ok: true, mfaEnabled: true };
+  });
+
+  app.post("/api/platform/auth/mfa/disable", async (request) => {
+    requirePlatform(request);
+    const body = parse(
+      z.object({ password: z.string().min(1).max(200), code: z.string().regex(/^\d{6}$/) }),
+      request.body
+    );
+    const admin = await platformAdminUser();
+    if (!(await platformPasswordMatches(body.password))) {
+      throw badRequest("Password is incorrect");
+    }
+    if (!admin.mfaSecretEnc || !verifyTotp(decryptSecret(admin.mfaSecretEnc), body.code)) {
+      throw badRequest("Invalid MFA code");
+    }
+    await prisma.user.update({
+      where: { id: admin.id },
+      data: { mfaEnabled: false, mfaSecretEnc: null },
+    });
+    return { ok: true, mfaEnabled: false };
   });
 
   app.get("/api/platform/tenants", async (request) => {

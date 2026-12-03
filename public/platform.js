@@ -188,6 +188,38 @@ async function renderImpersonation() {
   });
 }
 
+async function renderMfaSetup() {
+  const setup = await api("/api/platform/auth/mfa/setup", { method: "POST", body: "{}" });
+  $("platform-view").innerHTML = `
+    ${page("Protect the platform console", "Super-admin accounts must use an authenticator app")}
+    <div class="card">
+      <p>Add this secret to Google Authenticator, Microsoft Authenticator or 1Password, then enter the six-digit code.</p>
+      <p><code style="word-break:break-all">${esc(setup.secret)}</code></p>
+      <p class="muted">${esc(setup.otpauth)}</p>
+      <form id="platform-mfa-form" class="stack">
+        <label>Authenticator code<input name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" required /></label>
+        <button class="primary" type="submit">Enable MFA</button>
+        <p id="platform-mfa-error" class="error"></p>
+      </form>
+    </div>
+  `;
+  $("platform-mfa-form").onsubmit = async (event) => {
+    event.preventDefault();
+    try {
+      await api("/api/platform/auth/mfa/enable", {
+        method: "POST",
+        body: JSON.stringify(Object.fromEntries(new FormData(event.target).entries())),
+      });
+      toast("MFA enabled. Sign in again with your authenticator code.");
+      $("platform-app").classList.add("hidden");
+      $("platform-auth").classList.remove("hidden");
+      $("platform-login").reset();
+    } catch (error) {
+      $("platform-mfa-error").textContent = error.message;
+    }
+  };
+}
+
 async function boot() {
   try {
     await api("/api/platform/auth/me");
@@ -226,6 +258,10 @@ $("platform-login").onsubmit = async (event) => {
     $("platform-app").classList.remove("hidden");
     $("platform-error").textContent = "";
     form.reset();
+    if (data.mfaSetupRequired) {
+      await renderMfaSetup();
+      return;
+    }
     try {
       await load();
       render();

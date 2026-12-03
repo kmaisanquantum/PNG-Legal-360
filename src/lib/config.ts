@@ -35,13 +35,14 @@ export const config = {
   sessionSecret: optional("SESSION_SECRET", "dev-only-session-secret-change-me-32-chars"),
   sessionTtlHours: Number(process.env.SESSION_TTL_HOURS ?? 12),
   cookieName: "dl360_session",
-  appUrl: optional("APP_URL", `http://localhost:${process.env.PORT ?? 3000}`),
+  appUrl: optional("APP_URL", `http://localhost:${process.env.PORT ?? 3000}`).replace(/\/$/, ""),
   trustedOrigins: optional("TRUSTED_ORIGINS", "")
     .split(",")
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/\/$/, ""))
     .filter(Boolean),
 
   storageDir: optional("STORAGE_DIR", "./storage"),
+  virusScanCommand: optional("VIRUS_SCAN_CMD"),
   uploadMaxBytes: Number(process.env.UPLOAD_MAX_BYTES ?? 25 * 1024 * 1024),
   signedUrlTtlSeconds: Number(process.env.SIGNED_URL_TTL_SECONDS ?? 300),
 

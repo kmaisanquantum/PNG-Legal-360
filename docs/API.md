@@ -49,7 +49,14 @@ X-Platform-Token: <PLATFORM_ADMIN_TOKEN or ADMIN_TOKEN>
 
 The console login allows 10 attempts per IP per 15 minutes. A blocked request
 returns `429` with `retryAfter` (seconds) and a message such as
-`Too many requests. Try again in 15 minutes.`
+`Too many requests. Try again in 15 minutes.` After 20 failed password attempts
+the platform account is locked for 15 minutes.
+
+The first successful sign-in returns `mfaSetupRequired: true`. Set up TOTP with
+`POST /api/platform/auth/mfa/setup` and confirm it with
+`POST /api/platform/auth/mfa/enable`. Later logins must include `totp`. The
+platform token remains available for machine clients but is not the only
+protection for the console.
 
 ### Public API keys
 
@@ -76,6 +83,8 @@ Scopes: `matters:read`, `clients:read`, `invoices:read`, `documents:read`,
 | `BAD_REQUEST` | 400 | Validation failed |
 | `CONFLICT` | 409 | State transition or uniqueness conflict |
 | `RATE_LIMITED` | 429 | Too many requests; the body includes `retryAfter` in seconds when known |
+| `ACCOUNT_LOCKED` | 423 | Platform account locked after repeated password failures |
+| `MFA_REQUIRED` | 401 | Platform password accepted; submit `totp` on the same login request |
 | `DATABASE_UNAVAILABLE` | 503 | PostgreSQL is unreachable; the request did not run |
 | `INTERNAL` | 500 | Unexpected server error; details are logged, not returned |
 
@@ -137,7 +146,7 @@ PARTNER/ADMIN. PNG phone format: `+675 7123 4567`.
 | GET | `/api/lawyers/:id` | Profile and rate card |
 | PATCH | `/api/lawyers/:id` | Update profile |
 | GET | `/api/lawyers/:id/rates` | Effective-dated rates |
-| POST | `/api/lawyers/:id/rate` | Add a new effective rate |
+| POST | `/api/lawyers/:id/rates` | Add a new effective rate |
 
 Rate lookup uses the latest `effectiveFrom` on or before the work date.
 
@@ -158,7 +167,13 @@ Rate lookup uses the latest `effectiveFrom` on or before the work date.
 | POST | `/api/matters/:id/tasks` | Add task |
 | POST | `/api/matters/:id/notes` | Add note |
 | POST | `/api/matters/:id/relations` | Link related matter |
-| POST | `/api/matters/:id/close` | Close with workflow gate |
+| GET/POST | `/api/matters/:id/ethical-walls` | List/create ethical walls (ADMIN/PARTNER) |
+| DELETE | `/api/matters/:id/ethical-walls/:userId` | Remove an ethical wall |
+| GET/POST | `/api/matters/:id/closure-items` | List/add closure checklist items |
+| PATCH | `/api/closure-items/:id` | Complete or reopen a checklist item |
+| GET/POST | `/api/matters/:id/litigation` | List/add litigation history |
+| PATCH | `/api/litigation/:id` | Update a litigation event |
+| POST | `/api/matters/:id/close` | Close with workflow and closure-checklist gate |
 | POST | `/api/matters/:id/reopen` | Reopen |
 | GET | `/api/matters/:id/conflict-check` | Conflict search |
 | GET/POST | `/api/matters/:id/files` | List/upload case files |
@@ -168,6 +183,11 @@ Matter fields include `reference` (generated from tenant format), `title`,
 `clientId`, `caseType`, `status`, `priority`, `billingArrangement`
 (`HOURLY`/`FIXED`/`RETAINER`/`PRO_BONO`), `fixedFeeToea`, `openedAt`,
 `description`. Non-admin staff see only assigned matters.
+
+An ethical wall blocks the named user from the matter even when they are the
+responsible lawyer or have an explicit access grant. Wall creation removes the
+user's matter assignment and access grant. Only ADMIN/PARTNER can change a
+wall. Closing a matter fails while any `required` closure item is incomplete.
 
 ## Case files and documents
 
@@ -184,12 +204,19 @@ Matter fields include `reference` (generated from tenant format), `title`,
 | GET | `/api/documents/:id/download` | Signed download |
 | POST | `/api/documents/:id/share` | Grant portal/share access |
 | POST | `/api/documents/:id/versions` | Add version |
+| GET/POST | `/api/document-folders` | List/create folders (`matterId`, `parentId`) |
+| POST | `/api/documents/:id/checkout` | Check a document out for editing |
+| POST | `/api/documents/:id/checkin` | Release the check-out |
+| POST | `/api/documents/:id/legal-hold` | Set/release legal hold (ADMIN/PARTNER) |
+| POST | `/api/documents/:id/scan` | Run the configured virus scanner |
 | GET | `/api/document-templates` | List templates |
 | POST | `/api/document-templates` | Create template with merge fields |
 | POST | `/api/document-templates/:id/generate` | Merge fields into a document |
 
 Downloads use short-lived HMAC-signed URLs (`SIGNED_URL_TTL_SECONDS`). Storage
-is outside the web root.
+is outside the web root. Uploads record `virusScanStatus`; if `VIRUS_SCAN_CMD`
+is configured the scanner runs before the document is saved and an infected
+file is deleted. Legal hold blocks deletion regardless of retention.
 
 ## Court diary
 
@@ -219,6 +246,12 @@ Types: `HEARING`, `FILING_DEADLINE`, `LIMITATION_DEADLINE`, `MEETING`,
 | POST | `/api/time-entries/:id/write-off` | Write off |
 | POST | `/api/time-entries/sync` | Idempotent offline batch (`clientRef`) |
 | GET/POST | `/api/disbursements` | List/record disbursement |
+| GET/POST | `/api/attendance` | Daily attendance (`date`, `status`, `checkIn`, `checkOut`) |
+| PATCH | `/api/attendance/:id` | Update attendance |
+| GET/POST | `/api/timers` | List/start a matter timer |
+| POST | `/api/timers/:id/stop` | Stop a timer and compute minutes |
+| POST | `/api/timers/:id/commit` | Convert a stopped timer into a draft time entry |
+| DELETE | `/api/timers/:id` | Discard a timer |
 
 Time entries accept `matterId`, `date`, `minutes`, `activityType`, `narrative`,
 `billable`, optional `rateToea` and `clientRef`. Non-billable and pro bono time
@@ -329,9 +362,11 @@ Transitions are validated; a rejected step stops the instance.
 | GET | `/api/reports/client-profitability` | Client revenue and time value |
 | GET | `/api/reports/expenses` | Disbursements/expenses |
 | GET | `/api/reports/trust` | Trust balances |
+| GET | `/api/reports/wip` | Unbilled approved time plus disbursements by matter |
 | GET | `/api/debtors/ageing` | Debtor ageing |
 
-All report endpoints accept `from`/`to` and `format=csv` where applicable.
+All report endpoints accept `from`/`to` and `format=csv` or `format=pdf` where
+applicable. PDF output is generated locally without an external service.
 
 ## AI assistant
 
@@ -381,6 +416,10 @@ Invalid signatures return `401` and are not processed.
 | GET | `/api/subscription/invoices` | user | Subscription invoices |
 | POST | `/api/subscription/invoices` | ADMIN | Create a subscription invoice |
 | POST | `/api/subscription/invoices/:id/pay` | ADMIN | Pay via gateway hook |
+| POST | `/api/platform/auth/login` | public | Email/password, optional `totp` |
+| POST | `/api/platform/auth/mfa/setup` | platform session | Generate TOTP secret |
+| POST | `/api/platform/auth/mfa/enable` | platform session | Confirm TOTP |
+| POST | `/api/platform/auth/mfa/disable` | platform session | Disable TOTP |
 | GET | `/api/platform/analytics` | platform | Platform totals |
 | GET | `/api/platform/tenants` | platform | Tenant list |
 | POST | `/api/platform/tenants/:id/suspend` | platform | Suspend |
@@ -436,3 +475,20 @@ the tenant that created them.
   PNG legal and accounting professional validate them before production use.
 - All mutations are audit-logged. Audit rows cannot be updated or deleted.
 - The API never returns stack traces, secrets or password hashes.
+
+
+## Browser security
+
+Responses include `Content-Security-Policy`, `X-Content-Type-Options`,
+`X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy` and, when
+`NODE_ENV=production`, `Strict-Transport-Security`.
+
+Mutating requests that carry an `Origin` header must match `APP_URL` or a
+`TRUSTED_ORIGINS` entry. A mismatch returns:
+
+```json
+{"error":"Cross-origin request blocked","code":"CSRF_ORIGIN"}
+```
+
+This augments the `SameSite` session cookies. Bearer-token and API-key clients
+that do not send an `Origin` header are unaffected.

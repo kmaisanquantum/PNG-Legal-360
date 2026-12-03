@@ -8,9 +8,9 @@ Back up both.
 
 | Script | Purpose |
 | --- | --- |
-| `scripts/backup.sh` | `pg_dump` custom-format archive + SHA-256 checksum + retention |
+| `scripts/backup.sh` | `pg_dump` custom-format archive, optional GPG encryption, optional storage archive, SHA-256 checksum + retention |
 | `scripts/verify-backup.sh` | Check the checksum and that `pg_restore` can read it |
-| `scripts/restore.sh` | Restore an archive, then re-apply RLS grants and policies |
+| `scripts/restore.sh` | Decrypt if needed, restore an archive, then re-apply RLS grants and policies |
 
 They read `MIGRATE_DATABASE_URL`, the schema-owner connection. The API role
 `app_user` cannot dump the whole schema. Never put the URL on the command line
@@ -24,12 +24,31 @@ sh scripts/verify-backup.sh /backups/deepslegal-20261202T154055Z.dump
 
 `BACKUP_RETENTION_DAYS` defaults to 14.
 
+### Encryption and uploaded files
+
+Set one of these to encrypt every archive:
+
+```bash
+export BACKUP_GPG_RECIPIENT='backups@firm.pg'      # public-key encryption
+# or
+export BACKUP_GPG_PASSPHRASE_FILE=/secure/passphrase  # symmetric AES-256
+```
+
+Set `BACKUP_INCLUDE_FILES=true` to archive `STORAGE_DIR` in the same run. The
+script writes `deepslegal-<stamp>.dump.gpg` and `storage-<stamp>.tar.gz.gpg`
+with matching `.sha256` files. The plaintext temporary files are removed after
+encryption. Restore needs the same passphrase file or an imported private key.
+
+Without encryption, the dump contains client data in plaintext. Do not leave
+unencrypted archives on shared or object storage.
+
 ## What a backup contains
 
 - Schema, data, indexes, constraints, sequences and RLS policies.
 - Not PostgreSQL roles. `migrator` and `app_user` are recreated by
   `scripts/init-db.sh` or the container entrypoint.
-- Not uploaded files. Copy `STORAGE_DIR` separately:
+- Not uploaded files unless `BACKUP_INCLUDE_FILES=true`. You can also copy
+  `STORAGE_DIR` separately:
 
 ```bash
 tar -C /data -czf /backups/storage-$(date -u +%Y%m%dT%H%M%SZ).tar.gz storage
@@ -45,6 +64,9 @@ tar -C /data -czf /backups/storage-$(date -u +%Y%m%dT%H%M%SZ).tar.gz storage
 ```bash
 export MIGRATE_DATABASE_URL='postgresql://migrator:…@host:5432/deepslegal'
 RESTORE_CONFIRM=yes sh scripts/restore.sh /backups/deepslegal-<stamp>.dump
+# For an encrypted archive:
+RESTORE_CONFIRM=yes BACKUP_GPG_PASSPHRASE_FILE=/secure/passphrase \
+  sh scripts/restore.sh /backups/deepslegal-<stamp>.dump.gpg
 ```
 
 4. Restore uploaded files into `STORAGE_DIR`.
@@ -76,12 +98,37 @@ backup archive is readable: /tmp/dlbackup/deepslegal-20261202T154055Z.dump
 RESTORE_TEST_OK
 ```
 
+## Encrypted backup drill (2026-12-03)
+
+A scratch run with a passphrase file and `BACKUP_INCLUDE_FILES=true` produced:
+
+```
+database backup written: /tmp/dlbk/out/deepslegal-20261203T130416Z.dump.gpg
+checksum: 403b3262632262df250731402024566cdca4badb858265303104da885fcf64b3
+file backup written: /tmp/dlbk/out/storage-20261203T130416Z.tar.gz.gpg
+```
+
+Verification:
+
+```
+deepslegal-20261203T130416Z.dump.gpg: OK
+storage-20261203T130416Z.tar.gz.gpg: OK
+gpg: AES256.CFB encrypted data
+; TOC Entries: 534
+RESTORE_LIST_OK
+storage/demo/evidence.txt
+STORAGE_OK
+```
+
+This proves the encrypt/checksum/decrypt/`pg_restore --list` path. It does not
+replace a full restore into a scratch database, which remains a quarterly drill.
+
 ## Recovery objectives
 
 | Objective | Default |
 | --- | --- |
 | RPO (maximum data loss) | 24 hours with nightly backups; 1 hour with WAL archiving |
-| RTO (time to restore) | 1–2 hours for a single-VM Compose deployment |
+| RTO (time to restore) | 4 hours for a single-VM Compose deployment; test quarterly |
 | Backup retention | 14 daily archives; extend for trust-account records |
 
 Trust-account records may need longer retention under PNG professional rules.
@@ -92,7 +139,8 @@ accountant.
 
 - Sync `/backups` to object storage (Backblaze B2, S3, or a second Vultr
   region) with `rclone` or `restic`.
-- Encrypt archives at rest (`age`, `gpg`, or provider-side encryption).
+- Encrypt archives at rest with the built-in GPG options, `age`, or
+  provider-side encryption.
 - Restrict access to the backup bucket. Archives contain client data.
 - Keep one copy offline. Ransomware that reaches the app host must not reach
   every backup.

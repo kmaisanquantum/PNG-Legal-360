@@ -4,7 +4,7 @@ import { prisma, withTenant } from "../lib/tenant-db";
 import { requireAuth } from "../lib/auth";
 import { assertPermission } from "../lib/permissions";
 import { assertWithinLimit, getMatterOrThrow, visibleMatterIds } from "../lib/access";
-import { badRequest, conflict, notFound } from "../lib/errors";
+import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { parse, zUuid } from "../lib/validation";
 import { audit, notify, paging, skipTake, toJson } from "./helpers";
 import { conflictMatches, resultFor } from "../services/conflicts";
@@ -56,6 +56,9 @@ async function enrichMatter(matterId: string, tenantId: string) {
         timeEntries: { orderBy: { date: "desc" }, take: 200 },
         disbursements: { orderBy: { date: "desc" }, take: 200 },
         invoices: { orderBy: { createdAt: "desc" } },
+        ethicalWalls: { orderBy: { createdAt: "desc" } },
+        closureItems: { orderBy: { createdAt: "asc" } },
+        litigationEvents: { orderBy: { eventDate: "desc" } },
       },
     });
     if (!matter) throw notFound("Matter not found");
@@ -266,6 +269,15 @@ export async function registerMatterRoutes(app: FastifyInstance) {
     const matter = await withTenant(ctx.tenantId, async (tx) => {
       const existing = await getMatterOrThrow(tx, ctx, request.params.id, "MANAGE");
       if (existing.status === "CLOSED") throw badRequest("Matter is already closed");
+      const incomplete = await tx.matterClosureItem.findMany({
+        where: { matterId: existing.id, required: true, completedAt: null },
+        select: { label: true },
+      });
+      if (incomplete.length > 0) {
+        throw badRequest(
+          `Complete the required closure checklist before closing: ${incomplete.map((i) => i.label).join(", ")}`
+        );
+      }
       const updated = await tx.matter.update({
         where: { id: existing.id },
         data: { status: "CLOSED", closedAt: new Date(), closureSummary: body.summary },
@@ -561,5 +573,228 @@ export async function registerMatterRoutes(app: FastifyInstance) {
       return { id: created.id, result, matches };
     });
     return reply.code(201).send({ check });
+  });
+
+  app.get<{ Params: { id: string } }>("/api/matters/:id/ethical-walls", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "matter:read");
+    return withTenant(ctx.tenantId, async (tx) => {
+      await getMatterOrThrow(tx, ctx, request.params.id, "VIEW");
+      const walls = await tx.matterEthicalWall.findMany({
+        where: { matterId: request.params.id },
+        orderBy: { createdAt: "desc" },
+      });
+      return { walls };
+    });
+  });
+
+  app.post<{ Params: { id: string } }>("/api/matters/:id/ethical-walls", async (request, reply) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "matter:write");
+    if (ctx.role !== "ADMIN" && ctx.role !== "PARTNER") {
+      throw forbidden("Only a partner or administrator can create an ethical wall");
+    }
+    const body = parse(z.object({ userId: zUuid, reason: z.string().min(3).max(1000) }), request.body);
+    const wall = await withTenant(ctx.tenantId, async (tx) => {
+      const matter = await getMatterOrThrow(tx, ctx, request.params.id, "MANAGE");
+      const membership = await tx.membership.findFirst({ where: { userId: body.userId, active: true } });
+      if (!membership) throw notFound("User is not a member of this firm");
+      if (body.userId === ctx.userId) throw badRequest("You cannot wall yourself from a matter you manage");
+      const created = await tx.matterEthicalWall.upsert({
+        where: {
+          tenantId_matterId_userId: {
+            tenantId: ctx.tenantId,
+            matterId: matter.id,
+            userId: body.userId,
+          },
+        },
+        create: {
+          tenantId: ctx.tenantId,
+          matterId: matter.id,
+          userId: body.userId,
+          reason: body.reason,
+          createdBy: ctx.userId,
+        },
+        update: { reason: body.reason, createdBy: ctx.userId },
+      });
+      await tx.matterLawyer.deleteMany({ where: { matterId: matter.id, userId: body.userId } });
+      await tx.matterAccess.deleteMany({ where: { matterId: matter.id, userId: body.userId } });
+      await audit(tx, request, "ETHICAL_WALL_CREATED", "MatterEthicalWall", created.id, {
+        matterId: matter.id,
+        userId: body.userId,
+        reason: body.reason,
+      });
+      return created;
+    });
+    return reply.code(201).send({ wall });
+  });
+
+  app.delete<{ Params: { id: string; userId: string } }>(
+    "/api/matters/:id/ethical-walls/:userId",
+    async (request) => {
+      const ctx = requireAuth(request);
+      assertPermission(ctx, "matter:write");
+      if (ctx.role !== "ADMIN" && ctx.role !== "PARTNER") {
+        throw forbidden("Only a partner or administrator can remove an ethical wall");
+      }
+      await withTenant(ctx.tenantId, async (tx) => {
+        const matter = await getMatterOrThrow(tx, ctx, request.params.id, "MANAGE");
+        await tx.matterEthicalWall.deleteMany({
+          where: { matterId: matter.id, userId: request.params.userId },
+        });
+        await audit(tx, request, "ETHICAL_WALL_REMOVED", "MatterEthicalWall", null, {
+          matterId: matter.id,
+          userId: request.params.userId,
+        });
+      });
+      return { ok: true };
+    }
+  );
+
+  app.get<{ Params: { id: string } }>("/api/matters/:id/litigation", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "matter:read");
+    return withTenant(ctx.tenantId, async (tx) => {
+      await getMatterOrThrow(tx, ctx, request.params.id, "VIEW");
+      const events = await tx.litigationEvent.findMany({
+        where: { matterId: request.params.id },
+        orderBy: { eventDate: "desc" },
+      });
+      return { events };
+    });
+  });
+
+  app.post<{ Params: { id: string } }>("/api/matters/:id/litigation", async (request, reply) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "matter:write");
+    const body = parse(
+      z.object({
+        eventDate: z.coerce.date(),
+        eventType: z.string().min(1).max(80),
+        description: z.string().min(1).max(4000),
+        court: z.string().max(200).optional(),
+        outcome: z.string().max(2000).optional(),
+        nextStep: z.string().max(2000).optional(),
+      }),
+      request.body
+    );
+    const event = await withTenant(ctx.tenantId, async (tx) => {
+      const matter = await getMatterOrThrow(tx, ctx, request.params.id, "EDIT");
+      const created = await tx.litigationEvent.create({
+        data: {
+          tenantId: ctx.tenantId,
+          matterId: matter.id,
+          eventDate: body.eventDate,
+          eventType: body.eventType,
+          description: body.description,
+          court: body.court ?? null,
+          outcome: body.outcome ?? null,
+          nextStep: body.nextStep ?? null,
+          createdBy: ctx.userId,
+        },
+      });
+      await audit(tx, request, "LITIGATION_EVENT_ADDED", "LitigationEvent", created.id, {
+        matterId: matter.id,
+        eventType: body.eventType,
+      });
+      return created;
+    });
+    return reply.code(201).send({ event });
+  });
+
+  app.patch<{ Params: { id: string } }>("/api/litigation/:id", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "matter:write");
+    const body = parse(
+      z.object({
+        eventDate: z.coerce.date().optional(),
+        eventType: z.string().min(1).max(80).optional(),
+        description: z.string().min(1).max(4000).optional(),
+        court: z.string().max(200).nullable().optional(),
+        outcome: z.string().max(2000).nullable().optional(),
+        nextStep: z.string().max(2000).nullable().optional(),
+      }),
+      request.body
+    );
+    const event = await withTenant(ctx.tenantId, async (tx) => {
+      const existing = await tx.litigationEvent.findFirst({ where: { id: request.params.id } });
+      if (!existing) throw notFound("Litigation event not found");
+      await getMatterOrThrow(tx, ctx, existing.matterId, "EDIT");
+      const updated = await tx.litigationEvent.update({ where: { id: existing.id }, data: body });
+      await audit(tx, request, "LITIGATION_EVENT_UPDATED", "LitigationEvent", updated.id, body);
+      return updated;
+    });
+    return { event };
+  });
+
+  app.get<{ Params: { id: string } }>("/api/matters/:id/closure-items", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "matter:read");
+    return withTenant(ctx.tenantId, async (tx) => {
+      await getMatterOrThrow(tx, ctx, request.params.id, "VIEW");
+      const items = await tx.matterClosureItem.findMany({
+        where: { matterId: request.params.id },
+        orderBy: { createdAt: "asc" },
+      });
+      return { items };
+    });
+  });
+
+  app.post<{ Params: { id: string } }>("/api/matters/:id/closure-items", async (request, reply) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "matter:write");
+    const body = parse(
+      z.object({ label: z.string().min(1).max(240), required: z.boolean().optional() }),
+      request.body
+    );
+    const item = await withTenant(ctx.tenantId, async (tx) => {
+      const matter = await getMatterOrThrow(tx, ctx, request.params.id, "EDIT");
+      const created = await tx.matterClosureItem.create({
+        data: {
+          tenantId: ctx.tenantId,
+          matterId: matter.id,
+          label: body.label,
+          required: body.required ?? true,
+          createdBy: ctx.userId,
+        },
+      });
+      await audit(tx, request, "CLOSURE_ITEM_ADDED", "MatterClosureItem", created.id, {
+        matterId: matter.id,
+        label: body.label,
+      });
+      return created;
+    });
+    return reply.code(201).send({ item });
+  });
+
+  app.patch<{ Params: { id: string } }>("/api/closure-items/:id", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "matter:write");
+    const body = parse(
+      z.object({
+        label: z.string().min(1).max(240).optional(),
+        required: z.boolean().optional(),
+        completed: z.boolean().optional(),
+      }),
+      request.body
+    );
+    const item = await withTenant(ctx.tenantId, async (tx) => {
+      const existing = await tx.matterClosureItem.findFirst({ where: { id: request.params.id } });
+      if (!existing) throw notFound("Closure item not found");
+      await getMatterOrThrow(tx, ctx, existing.matterId, "EDIT");
+      const updated = await tx.matterClosureItem.update({
+        where: { id: existing.id },
+        data: {
+          label: body.label,
+          required: body.required,
+          completedAt:
+            body.completed === undefined ? undefined : body.completed ? new Date() : null,
+          completedBy: body.completed === undefined ? undefined : body.completed ? ctx.userId : null,
+        },
+      });
+      await audit(tx, request, "CLOSURE_ITEM_UPDATED", "MatterClosureItem", updated.id, body);
+      return updated;
+    });
+    return { item };
   });
 }

@@ -475,6 +475,10 @@ async function renderMatter(id) {
   const lawyers = await api("/api/lawyers").catch(() => ({ lawyers: [] }));
   const trustAccounts = await api("/api/trust/accounts").catch(() => ({ accounts: [] }));
   const canWrite = me.permissions.includes("matter:write");
+  const lawyerName = (userId) => {
+    const found = lawyers.lawyers.find((l) => l.userId === userId);
+    return found && found.user ? found.user.name : userId;
+  };
   setView(`
     ${page(`${m.reference} · ${m.title}`, `${m.client ? m.client.name : ""} · ${m.billingArrangement}`, `
       <a class="ghost" href="#/matters">Back</a>
@@ -518,6 +522,21 @@ async function renderMatter(id) {
       <div class="card"><h2>Notes</h2><div class="list">${m.notes.map((n) => `<div class="list-item"><strong>${esc(n.author ? n.author.name : "Note")}</strong><small>${esc(n.body)} · ${dt(n.createdAt)}</small></div>`).join("") || `<p class="empty">No notes.</p>`}</div>
         <form id="note-form" class="inline-form" style="margin-top:.6rem"><label class="field wide">Note<textarea name="body" required></textarea></label><button class="primary" type="submit">Add note</button></form>
       </div>
+    </div>
+    <div class="split" style="margin-top:1rem">
+      <div class="card"><h2>Ethical walls</h2>
+        <p class="muted">A named user is blocked from this matter even if assigned. Only a partner or administrator can change a wall.</p>
+        <div class="list">${(m.ethicalWalls || []).map((w) => `<div class="list-item"><strong>${esc(lawyerName(w.userId))}</strong><small>${esc(w.reason)} · ${dt(w.createdAt)}</small>${me.role === "PARTNER" || me.role === "ADMIN" ? `<button class="ghost small" data-wall-remove="${esc(w.userId)}">Remove wall</button>` : ""}</div>`).join("") || `<p class="empty">No ethical walls.</p>`}</div>
+        ${me.role === "PARTNER" || me.role === "ADMIN" ? `<form id="wall-form" class="inline-form" style="margin-top:.7rem"><label class="field">User<select name="userId" required>${lawyers.lawyers.map((l) => `<option value="${esc(l.userId)}">${esc(l.user ? l.user.name : l.userId)}</option>`).join("")}</select></label><label class="field wide">Reason<input name="reason" required /></label><button class="primary" type="submit">Create wall</button></form>` : ""}
+      </div>
+      <div class="card"><h2>Closure checklist</h2>
+        <div class="list">${(m.closureItems || []).map((c) => `<div class="list-item"><strong>${esc(c.label)} ${c.required ? "" : "(optional)"} ${c.completedAt ? badge("DONE") : badge("TODO")}</strong><small>${c.completedAt ? "Completed " + dt(c.completedAt) : "Outstanding"}</small>${canWrite ? `<button class="ghost small" data-closure-toggle="${esc(c.id)}" data-closure-done="${c.completedAt ? "false" : "true"}">${c.completedAt ? "Reopen item" : "Mark complete"}</button>` : ""}</div>`).join("") || `<p class="empty">No closure items.</p>`}</div>
+        ${canWrite ? `<form id="closure-form" class="inline-form" style="margin-top:.7rem"><label class="field wide">Item<input name="label" required /></label><button class="primary" type="submit">Add item</button></form>` : ""}
+      </div>
+    </div>
+    <div class="card" style="margin-top:1rem"><h2>Litigation history</h2>
+      <div class="list">${(m.litigationEvents || []).map((e) => `<div class="list-item"><strong>${esc(e.eventType)} · ${day(e.eventDate)}</strong><small>${esc(e.description)}${e.court ? " · " + esc(e.court) : ""}${e.outcome ? " · " + esc(e.outcome) : ""}</small>${e.nextStep ? `<small>Next: ${esc(e.nextStep)}</small>` : ""}</div>`).join("") || `<p class="empty">No litigation events.</p>`}</div>
+      ${canWrite ? `<form id="litigation-form" class="inline-form" style="margin-top:.7rem"><label class="field">Date<input name="eventDate" type="date" required value="${new Date().toISOString().slice(0, 10)}" /></label><label class="field">Event<input name="eventType" required placeholder="Directions hearing" /></label><label class="field wide">Description<input name="description" required /></label><label class="field">Court<input name="court" /></label><label class="field">Outcome<input name="outcome" /></label><button class="primary" type="submit">Add event</button></form>` : ""}
     </div>
   `);
 
@@ -603,6 +622,33 @@ async function renderMatter(id) {
       };
     } catch (error) { toast(error.message, true); }
   };
+  if ($("wall-form")) $("wall-form").onsubmit = async (event) => {
+    event.preventDefault();
+    try { await api(`/api/matters/${id}/ethical-walls`, { method: "POST", body: JSON.stringify(formObject(event.target)) }); toast("Ethical wall created."); renderMatter(id); }
+    catch (error) { toast(error.message, true); }
+  };
+  document.querySelectorAll("[data-wall-remove]").forEach((btn) => {
+    btn.onclick = async () => {
+      try { await api(`/api/matters/${id}/ethical-walls/${btn.dataset.wallRemove}`, { method: "DELETE" }); toast("Ethical wall removed."); renderMatter(id); }
+      catch (error) { toast(error.message, true); }
+    };
+  });
+  if ($("closure-form")) $("closure-form").onsubmit = async (event) => {
+    event.preventDefault();
+    try { await api(`/api/matters/${id}/closure-items`, { method: "POST", body: JSON.stringify(formObject(event.target)) }); toast("Closure item added."); renderMatter(id); }
+    catch (error) { toast(error.message, true); }
+  };
+  document.querySelectorAll("[data-closure-toggle]").forEach((btn) => {
+    btn.onclick = async () => {
+      try { await api(`/api/closure-items/${btn.dataset.closureToggle}`, { method: "PATCH", body: JSON.stringify({ completed: btn.dataset.closureDone === "true" }) }); toast("Checklist updated."); renderMatter(id); }
+      catch (error) { toast(error.message, true); }
+    };
+  });
+  if ($("litigation-form")) $("litigation-form").onsubmit = async (event) => {
+    event.preventDefault();
+    try { await api(`/api/matters/${id}/litigation`, { method: "POST", body: JSON.stringify(formObject(event.target)) }); toast("Litigation event added."); renderMatter(id); }
+    catch (error) { toast(error.message, true); }
+  };
 }
 
 function timeButtons(entry) {
@@ -656,12 +702,14 @@ async function invoiceAction(invoiceId, action, matterId) {
 
 /* ---------- Billing ---------- */
 async function renderBilling() {
-  const [invoices, time, disbursements, matters, ageing] = await Promise.all([
+  const [invoices, time, disbursements, matters, ageing, attendance, timers] = await Promise.all([
     api("/api/invoices"),
     api("/api/time-entries").catch(() => ({ entries: [] })),
     api("/api/disbursements").catch(() => ({ disbursements: [] })),
     api("/api/matters"),
     api("/api/reports/outstanding").catch(() => ({ rows: [], totalOutstandingToea: 0 })),
+    api("/api/attendance").catch(() => ({ attendance: [] })),
+    api("/api/timers").catch(() => ({ timers: [] })),
   ]);
   const issued = invoices.invoices.filter((i) => ["ISSUED", "PARTIALLY_PAID"].includes(i.status));
   setView(`
@@ -690,6 +738,16 @@ async function renderBilling() {
     <div class="card" style="margin-top:1rem"><h2>Disbursements</h2><div class="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Billable</th></tr></thead><tbody>
       ${disbursements.disbursements.map((d) => `<tr><td>${day(d.date)}</td><td>${esc(d.description)}</td><td>${money(d.amountToea)}</td><td>${d.billable ? "Yes" : "No"}</td></tr>`).join("")}
     </tbody></table></div></div>
+    <div class="split" style="margin-top:1rem">
+      <div class="card"><h2>Daily attendance</h2>
+        <div class="list">${attendance.attendance.slice(0, 10).map((a) => `<div class="list-item"><strong>${day(a.date)} ${badge(a.status)}</strong><small>${a.checkIn ? "In " + dt(a.checkIn) : ""}${a.checkOut ? " · Out " + dt(a.checkOut) : ""}${a.notes ? " · " + esc(a.notes) : ""}</small></div>`).join("") || `<p class="empty">No attendance recorded.</p>`}</div>
+        <form id="attendance-form" class="inline-form" style="margin-top:.7rem"><label class="field">Date<input name="date" type="date" required value="${new Date().toISOString().slice(0, 10)}" /></label><label class="field">Status<select name="status"><option>PRESENT</option><option>REMOTE</option><option>COURT</option><option>LEAVE</option><option>ABSENT</option></select></label><label class="field wide">Notes<input name="notes" /></label><button class="primary" type="submit">Record attendance</button></form>
+      </div>
+      <div class="card"><h2>Timers</h2>
+        <div class="list">${timers.timers.slice(0, 10).map((t) => `<div class="list-item"><strong>${badge(t.status)} · ${esc(t.narrative || t.activityType)}</strong><small>${t.minutes ? t.minutes + " min" : "Running since " + dt(t.startedAt)}</small><div class="row" style="margin-top:.3rem">${t.status === "RUNNING" ? `<button class="ghost small" data-timer-stop="${esc(t.id)}">Stop</button>` : ""}${t.status === "STOPPED" ? `<button class="ghost small" data-timer-commit="${esc(t.id)}">Commit to time entry</button>` : ""}</div></div>`).join("") || `<p class="empty">No timers.</p>`}</div>
+        <form id="timer-form" class="inline-form" style="margin-top:.7rem"><label class="field">Matter<select name="matterId" required>${options(matters.matters, "id", "reference")}</select></label><label class="field wide">Narrative<input name="narrative" placeholder="What are you working on?" /></label><button class="primary" type="submit">Start timer</button></form>
+      </div>
+    </div>
   `);
   $("billing-invoice-form").onsubmit = async (event) => {
     event.preventDefault();
@@ -711,6 +769,28 @@ async function renderBilling() {
     btn.onclick = () => invoiceAction(btn.dataset.invoice, btn.dataset.invoiceAction);
   });
   $("csv-revenue").onclick = () => downloadFile("/api/reports/revenue?format=csv", "revenue.csv");
+  $("attendance-form").onsubmit = async (event) => {
+    event.preventDefault();
+    try { await api("/api/attendance", { method: "POST", body: JSON.stringify(formObject(event.target)) }); toast("Attendance recorded."); renderBilling(); }
+    catch (error) { toast(error.message, true); }
+  };
+  $("timer-form").onsubmit = async (event) => {
+    event.preventDefault();
+    try { await api("/api/timers", { method: "POST", body: JSON.stringify(formObject(event.target)) }); toast("Timer started."); renderBilling(); }
+    catch (error) { toast(error.message, true); }
+  };
+  document.querySelectorAll("[data-timer-stop]").forEach((btn) => {
+    btn.onclick = async () => {
+      try { await api(`/api/timers/${btn.dataset.timerStop}/stop`, { method: "POST", body: "{}" }); toast("Timer stopped."); renderBilling(); }
+      catch (error) { toast(error.message, true); }
+    };
+  });
+  document.querySelectorAll("[data-timer-commit]").forEach((btn) => {
+    btn.onclick = async () => {
+      try { await api(`/api/timers/${btn.dataset.timerCommit}/commit`, { method: "POST", body: "{}" }); toast("Timer committed to a draft time entry."); renderBilling(); }
+      catch (error) { toast(error.message, true); }
+    };
+  });
 }
 
 async function downloadFile(path, filename) {
@@ -888,17 +968,18 @@ async function renderDocuments() {
 
 /* ---------- Reports ---------- */
 async function renderReports() {
-  const [revenue, outstanding, workload, performance, profitability, trust] = await Promise.all([
+  const [revenue, outstanding, workload, performance, profitability, trust, wip] = await Promise.all([
     api("/api/reports/revenue"), api("/api/reports/outstanding"), api("/api/reports/workload"),
     api("/api/reports/lawyer-performance"), api("/api/reports/client-profitability"), api("/api/reports/trust"),
+    api("/api/reports/wip").catch(() => ({ rows: [] })),
   ]);
   setView(`
     ${page("Reports", "Revenue, workload, utilisation, debtors and profitability")}
     <div class="grid four">
-      <div class="card"><div class="muted">Outstanding</div><div class="kpi">${money(outstanding.totalOutstandingToea)}</div><button class="ghost small" data-csv="/api/reports/outstanding?format=csv" data-name="outstanding.csv">CSV</button></div>
-      <div class="card"><div class="muted">Trust held</div><div class="kpi">${money(trust.totalToea)}</div><button class="ghost small" data-csv="/api/reports/trust?format=csv" data-name="trust.csv">CSV</button></div>
-      <div class="card"><div class="muted">Invoiced (period)</div><div class="kpi">${money(revenue.rows.reduce((s, r) => s + r.invoicedToea, 0))}</div><button class="ghost small" data-csv="/api/reports/revenue?format=csv" data-name="revenue.csv">CSV</button></div>
-      <div class="card"><div class="muted">Received (period)</div><div class="kpi">${money(revenue.rows.reduce((s, r) => s + r.receivedToea, 0))}</div><button class="ghost small" data-csv="/api/reports/expenses?format=csv" data-name="expenses.csv">Expenses CSV</button></div>
+      <div class="card"><div class="muted">Outstanding</div><div class="kpi">${money(outstanding.totalOutstandingToea)}</div><button class="ghost small" data-csv="/api/reports/outstanding?format=csv" data-name="outstanding.csv">CSV</button> <button class="ghost small" data-pdf="/api/reports/outstanding?format=pdf" data-name="outstanding.pdf">PDF</button></div>
+      <div class="card"><div class="muted">Trust held</div><div class="kpi">${money(trust.totalToea)}</div><button class="ghost small" data-csv="/api/reports/trust?format=csv" data-name="trust.csv">CSV</button> <button class="ghost small" data-pdf="/api/reports/trust?format=pdf" data-name="trust.pdf">PDF</button></div>
+      <div class="card"><div class="muted">Invoiced (period)</div><div class="kpi">${money(revenue.rows.reduce((s, r) => s + r.invoicedToea, 0))}</div><button class="ghost small" data-csv="/api/reports/revenue?format=csv" data-name="revenue.csv">CSV</button> <button class="ghost small" data-pdf="/api/reports/revenue?format=pdf" data-name="revenue.pdf">PDF</button></div>
+      <div class="card"><div class="muted">Received (period)</div><div class="kpi">${money(revenue.rows.reduce((s, r) => s + r.receivedToea, 0))}</div><button class="ghost small" data-csv="/api/reports/expenses?format=csv" data-name="expenses.csv">Expenses CSV</button> <button class="ghost small" data-pdf="/api/reports/expenses?format=pdf" data-name="expenses.pdf">PDF</button></div>
     </div>
     <div class="split" style="margin-top:1rem">
       <div class="card"><h2>Revenue by month</h2><div class="table-wrap"><table><thead><tr><th>Month</th><th>Invoiced</th><th>GST</th><th>Paid</th><th>Received</th></tr></thead><tbody>
@@ -916,11 +997,15 @@ async function renderReports() {
         ${profitability.rows.map((r) => `<tr><td>${esc(r.clientName)}</td><td>${money(r.invoicedToea)}</td><td>${money(r.paidToea)}</td><td>${money(r.outstandingToea)}</td><td>${money(r.timeValueToea)}</td></tr>`).join("")}
       </tbody></table></div></div>
     </div>
+    <div class="card" style="margin-top:1rem"><h2>Work in progress (WIP)</h2><div class="table-wrap"><table><thead><tr><th>Matter</th><th>Client</th><th>Minutes</th><th>Time value</th><th>Disbursements</th><th>WIP</th></tr></thead><tbody>
+      ${wip.rows.map((r) => `<tr><td>${esc(r.reference)} · ${esc(r.matter)}</td><td>${esc(r.client)}</td><td>${r.minutes}</td><td>${money(r.timeValueToea)}</td><td>${money(r.disbursementsToea)}</td><td>${money(r.wipToea)}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">No unbilled work in progress.</td></tr>`}
+    </tbody></table><button class="ghost small" data-csv="/api/reports/wip?format=csv" data-name="wip.csv">CSV</button> <button class="ghost small" data-pdf="/api/reports/wip?format=pdf" data-name="wip.pdf">PDF</button></div>
     <div class="card" style="margin-top:1rem"><h2>Debtor ageing</h2><div class="table-wrap"><table><thead><tr><th>Client</th><th>Invoice</th><th>Due</th><th>Outstanding</th><th>Days</th><th>Bucket</th></tr></thead><tbody>
       ${(outstanding.rows || []).map((r) => `<tr><td>${esc(r.clientName)}</td><td>${esc(r.number)}</td><td>${day(r.dueDate)}</td><td>${money(r.outstandingToea)}</td><td>${r.daysOverdue}</td><td>${esc(r.bucket)}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">No outstanding invoices.</td></tr>`}
     </tbody></table></div></div>
   `);
   document.querySelectorAll("[data-csv]").forEach((btn) => { btn.onclick = () => downloadFile(btn.dataset.csv, btn.dataset.name); });
+  document.querySelectorAll("[data-pdf]").forEach((btn) => { btn.onclick = () => downloadFile(btn.dataset.pdf, btn.dataset.name); });
 }
 
 /* ---------- Settings ---------- */

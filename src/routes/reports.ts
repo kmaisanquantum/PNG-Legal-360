@@ -7,6 +7,7 @@ import { amountForMinutes } from "../lib/money";
 import { csv, monthBounds } from "./helpers";
 import { debtorAgeing, invoiceOutstanding } from "../services/billing";
 import { trustSummary } from "../services/trust";
+import { tablePdf } from "../lib/pdf";
 
 function period(query: Record<string, unknown>) {
   const from = query.from ? new Date(String(query.from)) : monthBounds().start;
@@ -20,10 +21,16 @@ function sendRows(
   rows: Record<string, unknown>[],
   filename: string
 ) {
-  if ((request.query as Record<string, unknown>).format === "csv") {
+  const format = (request.query as Record<string, unknown>).format;
+  if (format === "csv") {
     reply.header("content-type", "text/csv; charset=utf-8");
     reply.header("content-disposition", `attachment; filename=${filename}.csv`);
     return reply.send(csv(rows));
+  }
+  if (format === "pdf") {
+    reply.header("content-type", "application/pdf");
+    reply.header("content-disposition", `attachment; filename=${filename}.pdf`);
+    return reply.send(tablePdf(filename.replace(/-/g, " "), rows));
   }
   return { rows };
 }
@@ -286,5 +293,44 @@ export async function registerReportRoutes(app: FastifyInstance) {
       });
     });
     return sendRows(request, reply, rows as unknown as Record<string, unknown>[], "client-profitability");
+  });
+
+  app.get("/api/reports/wip", async (request, reply) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "report:read");
+    const rows = await withTenant(ctx.tenantId, async (tx) => {
+      const ids = await visibleMatterIds(tx, ctx);
+      const matters = await tx.matter.findMany({
+        where: { ...(ids === null ? {} : { id: { in: ids } }), status: { in: ["OPEN", "ON_HOLD"] } },
+        include: { client: { select: { name: true } } },
+      });
+      const [time, disbursements] = await Promise.all([
+        tx.timeEntry.findMany({ where: { invoiceId: null, status: "APPROVED", billable: true } }),
+        tx.disbursement.findMany({ where: { invoiceId: null, billable: true } }),
+      ]);
+      return matters
+        .map((matter) => {
+          const minutes = time.filter((t) => t.matterId === matter.id).reduce((sum, t) => sum + t.minutes, 0);
+          const timeValue = time
+            .filter((t) => t.matterId === matter.id)
+            .reduce((sum, t) => sum + amountForMinutes(t.minutes, t.rateToea), 0);
+          const expenses = disbursements
+            .filter((d) => d.matterId === matter.id)
+            .reduce((sum, d) => sum + d.amountToea, 0);
+          return {
+            matterId: matter.id,
+            reference: matter.reference,
+            matter: matter.title,
+            client: matter.client.name,
+            minutes,
+            timeValueToea: timeValue,
+            disbursementsToea: expenses,
+            wipToea: timeValue + expenses,
+          };
+        })
+        .filter((row) => row.wipToea > 0)
+        .sort((a, b) => b.wipToea - a.wipToea);
+    });
+    return sendRows(request, reply, rows, "wip");
   });
 }

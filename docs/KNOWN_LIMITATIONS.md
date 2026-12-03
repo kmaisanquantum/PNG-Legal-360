@@ -5,19 +5,26 @@ treat it as unverified in production.
 
 ## Verified in this repository
 
-- `npm test` passes against PostgreSQL 16. The suite covers tenant isolation,
-  permissions, matter access, invoice/GST maths, payment allocation, trust
-  invariants, maker-checker, reversals, portal isolation, document permissions,
-  workflows, report totals, AI retrieval boundaries, webhook signatures,
-  API-key scopes, plan limits, trial expiry, suspension, impersonation audit
-  and tenant export.
+- `npm test` passes against PostgreSQL 16: 13 files, 81 tests. The suite covers
+  tenant isolation, permissions, matter access, ethical walls, closure
+  checklists, litigation history, attendance, timers, invoice/GST maths,
+  payment allocation, trust invariants, maker-checker, reversals, portal
+  isolation, document permissions, folders, check-out, legal hold, the scan
+  hook, workflows, report totals and PDF export, AI retrieval boundaries,
+  webhook signatures, API-key scopes, plan limits, trial expiry, suspension,
+  platform MFA, impersonation audit and tenant export.
 - `npm run build` emits CommonJS into `dist/`.
 - Migrations and RLS SQL apply from an empty database.
 - `GET /api/health` performs a real `SELECT 1`.
 - Login, dashboard navigation, client list, billing, trust, reports and firm
   settings were exercised in a browser against the seeded demo firm.
 - A database backup was created, checksum-verified, listed with `pg_restore`,
-  and restored into a scratch database (77 tenants).
+  and restored into a scratch database (77 tenants). An encrypted database and
+  storage backup was also produced, checksum-verified, decrypted, listed with
+  `pg_restore` and unpacked. The production GPG key custody process remains an
+  operational responsibility.
+- `npm audit` reports zero known vulnerabilities after upgrading
+  `@fastify/static`, `vitest`, `vite` and `@types/node`.
 
 ## Not verified or incomplete
 
@@ -60,8 +67,10 @@ treat it as unverified in production.
 
 - Rate limiting is in-process. With more than one API replica, use a shared
   store (Redis) or a gateway.
-- Uploads are stored on the local filesystem. There is no virus scanning,
-  content disarm, or S3 lifecycle policy yet.
+- Uploads are stored on the local filesystem. A `VIRUS_SCAN_CMD` hook runs a
+  scanner before saving and deletes infected files, but no scanner was
+  installed or certified in this environment; without it uploads are marked
+  `SKIPPED`. There is no content disarm or S3 lifecycle policy yet.
 - Audit rows are append-only for the application role, but a database
   superuser can still alter them. Use restricted access and off-site backups.
 - No independent penetration test or load test was performed.
@@ -70,7 +79,10 @@ treat it as unverified in production.
   current session.
 - Password reset tokens are single-use and hashed, but delivery depends on
   SMTP. Without SMTP, an administrator must deliver the token out of band.
-- MFA is optional per user. There is no firm-wide enforcement policy yet.
+- Firm-user MFA is optional per user. The platform console prompts the
+  super-admin to enrol TOTP and requires it afterwards, but there is no
+  firm-wide enforcement policy and the platform MFA flow has not had an
+  independent security audit.
 - The browser dashboard is vanilla JavaScript without a bundler. It has no
   automated browser E2E suite; API tests and manual browser checks cover it.
 - PWA offline mode queues time entries in IndexedDB and syncs with a
@@ -93,10 +105,10 @@ treat it as unverified in production.
 
 ### Deployment
 
-- Docker images build multi-stage, but the image was not run end-to-end in this
-  environment after the final change. Compose configuration and the entrypoint
-  were reviewed; run `docker compose config` and a staging deployment before
-  production.
+- The multi-stage image was built and run end-to-end with embedded PostgreSQL,
+  platform login and cross-origin rejection. Compose configuration validates.
+  The same steps run in CI. A staging deployment on Coolify is still required
+  before production.
 - Embedded PostgreSQL mode is for small firms and single-host deployments. It
   is not highly available.
 - No Kubernetes manifests. Coolify/Docker Compose is the supported path.
@@ -113,3 +125,6 @@ treat it as unverified in production.
 6. Integrate and certify a real payment and e-signature provider.
 7. Run a penetration test and a load test at expected concurrency.
 8. Add a scheduler for reminders, escalations and renewals.
+9. Test a GPG-encrypted backup and restore with the firm's real key custody.
+10. Have the firm principal sign off ethical-wall, legal-hold and retention
+    procedures.

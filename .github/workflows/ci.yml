@@ -5,9 +5,13 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
@@ -42,6 +46,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Audit production and development dependencies
+        run: npm audit --audit-level=high
       - name: Create the non-owner application role
         run: |
           PGPASSWORD=postgres psql -h localhost -U postgres -d deepslegal -v ON_ERROR_STOP=1 \
@@ -55,3 +61,40 @@ jobs:
           done
       - run: npm test
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build production image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: deepslegal360:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke-test the image with embedded PostgreSQL
+        run: |
+          docker run -d --name dl360-ci \
+            -e EMBEDDED_DB=true \
+            -e SESSION_SECRET=ci-session-secret-32-characters-minimum \
+            -e PLATFORM_ADMIN_PASSWORD=ci-platform-password \
+            -e ADMIN_TOKEN=ci-platform-token \
+            -e SEED_DEMO=false \
+            -e APP_URL=http://127.0.0.1:3000 \
+            -p 3000:3000 deepslegal360:ci
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/api/health >/tmp/health.json; then
+              cat /tmp/health.json
+              exit 0
+            fi
+            sleep 3
+          done
+          docker logs dl360-ci
+          exit 1
+      - name: Stop the smoke-test container
+        if: always()
+        run: docker rm -f dl360-ci || true

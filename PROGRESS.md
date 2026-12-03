@@ -1,6 +1,6 @@
 # PROGRESS — DeepsLegal360
 
-Last updated: 2026-12-02. Environment: PostgreSQL 16, Node 20, Linux.
+Last updated: 2026-12-03. Environment: PostgreSQL 16, Node 22, Linux.
 
 This file records what was built, what was run, and what was not verified. Test
 output is copied from the actual run, not reconstructed.
@@ -377,21 +377,105 @@ Restore into a scratch database:
 RESTORE_TEST_OK
 ```
 
+## Stage 2 — Private law firm suite
+
+Status: **implemented, built and tested in this environment**.
+
+| Area | Status | Evidence |
+| --- | --- | --- |
+| Audit and baseline | Complete | 13 test files, 81 tests; build passes; RLS coverage test enumerates every tenant table |
+| Database foundation | Complete | Migrations `20260109000000_firm_suite`, `20260109000100_firm_suite_fks` and `20260109000200_drop_legacy_casefile_index`; 12 migrations applied; `prisma migrate diff` clean; RLS re-applied |
+| Ethical walls | Complete | `MatterEthicalWall`, ADMIN/PARTNER-only API, wall overrides assignment and access, audit rows, UI panel, tests |
+| Closure checklists | Complete | Required items block `/close`; complete/reopen API; matter UI; tests |
+| Litigation history | Complete | `LitigationEvent` add/list/update; matter UI; tests |
+| Attendance | Complete | Daily per-user records with unique day key; own-user enforcement; UI; tests |
+| Matter timers | Complete | Start/stop/commit/discard; one running timer per user; commit uses the rate-card time-entry path; UI; tests |
+| Document control | Complete | Folders, check-out/check-in, legal hold, retention, optional scanner hook; UI and tests |
+| Reports | Complete | WIP report, CSV and dependency-free PDF export; UI buttons; test checks `%PDF-1.4` |
+| Platform security | Complete | Super-admin TOTP enrolment, MFA-required sign-in, lockout, setup UI; tests |
+| Browser security | Complete | CSP, anti-framing, nosniff, referrer/permissions policy, HSTS in production, cross-origin mutation rejection; tests |
+| Backup hardening | Complete | GPG recipient/passphrase encryption, optional storage archive, encrypted restore path; scripts syntax-checked |
+| CI hardening | Complete | GitHub Actions runs build, database setup, tests and Docker build/smoke where Docker is available |
+| Docs | Complete | API, user guide by role, administrator guide, installation, deployment, backup, roadmap, known limitations and this file |
+
+### What was run
+
+```bash
+npm run build
+DATABASE_URL='postgresql://app_user:…@127.0.0.1:5432/deepslegal?schema=public' npm test
+```
+
+Actual result at the end of this stage:
+
+```
+Test Files  13 passed (13)
+     Tests  81 passed (81)
+```
+
+Build result: `tsc -p tsconfig.build.json` exited 0 and emitted `dist/`.
+
+Additional checks:
+
+```
+GET /api/health                 -> 200 {"status":"ok","db":"ok","tenants":718}
+GET /                           -> 200, 4257 bytes, CSP + nosniff + DENY headers
+GET /app.js                     -> 200, 83289 bytes
+npm audit                       -> found 0 vulnerabilities
+docker compose config           -> valid with dummy env
+```
+
+`@fastify/static` was upgraded from 8.x to 11.x to clear the high-severity
+path-traversal advisory in versions <=10.1.1. `vitest`, `vite` and
+`@types/node` were upgraded to clear the critical `tinypool` development
+advisory; the full `npm audit` now reports zero vulnerabilities.
+
+Docker check after the final change:
+
+```
+$ docker build -t deepslegal360:local .
+DOCKER_BUILD_EXIT=0   (1.25 GB)
+$ docker run -d --name dl360-local -e EMBEDDED_DB=true ... deepslegal360:local
+Up 20 seconds (healthy)
+$ curl http://127.0.0.1:12001/api/health
+{"status":"ok","db":"ok","tenants":0}
+$ curl -X POST .../api/platform/auth/login
+{"user":{"email":"kmaisan@dspng.tech","name":"Deeps Systems Platform Admin","mfaEnabled":false},"mfaSetupRequired":true}
+$ curl -X POST -H 'Origin: https://evil.example' .../api/platform/auth/login
+403 {"error":"Cross-origin request blocked","code":"CSRF_ORIGIN"}
+```
+
+The entrypoint also correctly refused to start without `ADMIN_TOKEN`; the CI
+smoke job now passes it.
+
+### Honest status
+
+- The firm suite is functional against the real PostgreSQL database used here.
+- The production image was built and smoke-tested locally with embedded
+  PostgreSQL, platform login and cross-origin rejection. It has **not** been
+  rolled out to the live Coolify host in this pass; a staging deployment and
+  restore drill are still required.
+- No real virus scanner, payment provider, e-signature provider, court API, SMTP
+  relay or live AI model was connected.
+- GST, trust, court and limitation rules remain firm configuration and require
+  review by qualified PNG professionals.
+- Ethical-wall, legal-hold and retention procedures require firm-principal
+  sign-off.
+
 ## Complete versus partial
 
 | Area | Complete | Partial / unverified |
 | --- | --- | --- |
-| Auth | Password, sessions, TOTP, lockout, reset | Firm-wide MFA enforcement |
-| Clients/matters | Full CRUD, conflicts, access, diary | Limitation period calculation is manual |
-| Billing | Time, GST, invoices, payments, ageing | Withholding tax and IRC export |
+| Auth | Password, sessions, TOTP, lockout, reset, platform TOTP MFA | Firm-wide MFA enforcement |
+| Clients/matters | Full CRUD, conflicts, ethical walls, closure checklist, litigation history, access, diary | Limitation period calculation is manual |
+| Billing | Time, attendance, timers, GST, invoices, payments, ageing, WIP | Withholding tax and IRC export |
 | Trust | Ledger, maker-checker, reversals, reconciliation | External bank feed |
-| Documents | Storage, versions, FTS, signed URLs | Virus scanning, S3 lifecycle |
+| Documents | Storage, folders, versions, check-out, legal hold, retention, FTS, signed URLs, scan hook | Scanner not installed or certified; S3 lifecycle |
 | Portal | Own-data isolation, documents, enquiries | SMS notifications |
-| Reports | Totals and CSV | Custom report builder |
+| Reports | Totals, WIP, CSV, PDF | Custom report builder |
 | AI | Adapter, review gate, citations, isolation | Live provider quality/cost |
 | Payments/e-sign/court | Adapter contracts and webhook verification | Live providers not connected |
 | SaaS | Plans, limits, trials, suspension, export | Dunning, proration, overage billing |
-| Ops | Docker, CI, backup/restore, docs | Docker image not run end-to-end after final change; no load/pen test |
+| Ops | Docker image smoke-tested, CI, encrypted backup/restore, security headers, docs | Live Coolify rollout; no load/pen test |
 
 ## Open issues
 
@@ -403,7 +487,7 @@ RESTORE_TEST_OK
    or a worker process.
 3. SMTP delivery, payment, e-signature and live AI providers need staging
    credentials and end-to-end tests.
-4. Docker image build/run should be repeated in CI with a real Postgres service
-   before a production release.
+4. CI now builds and smoke-tests the image. A staging rollout on Coolify and a
+   full restore drill are still required before a production release.
 5. The demo firm remains seeded in the local database; production must set
    `SEED_DEMO=false` and remove demo users.

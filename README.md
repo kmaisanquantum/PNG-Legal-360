@@ -88,9 +88,9 @@ tenant. Never grant `app_user` ownership, superuser or `BYPASSRLS`.
 | Phase | Scope | State |
 | --- | --- | --- |
 | 0 | Baseline, health check, migrations, RLS, CI | Complete |
-| 1 | Auth, clients, KYC, conflicts, matters, case files, court diary | Complete |
-| 2 | Time, billing, GST, invoices, payments, trust accounting | Complete |
-| 3 | Documents, workflows, portal, comms, reports, PWA | Complete |
+| 1 | Auth, clients, KYC, conflicts, ethical walls, matters, closure checklists, litigation history, court diary | Complete |
+| 2 | Time, attendance, timers, billing, GST, invoices, payments, trust accounting | Complete |
+| 3 | Documents with folders/check-out/legal hold/scan hook, workflows, portal, comms, reports, PWA | Complete |
 | 4 | AI assistant adapter, e-sign, accounting export, API keys | Complete with stubs |
 | 5 | Onboarding, plans, metering, super-admin, export, backups | Complete |
 
@@ -100,15 +100,24 @@ Details, test output and open issues: [PROGRESS.md](PROGRESS.md).
 
 - Argon2id password hashes, server-side sessions, optional TOTP MFA.
 - Login rate limit, failed-login lockout, password reset tokens.
+- Platform super-admin accounts support TOTP MFA and lockout; the platform
+  token is a machine credential, not the only console protection.
+- Ethical walls block named users from specific matters, including partners
+  and the responsible lawyer.
+- CSP, HSTS in production, anti-framing, nosniff and cross-origin mutation
+  checks supplement the `SameSite` session cookies.
 - Role permission matrix (`ADMIN`, `PARTNER`, `LAWYER`, `PARALEGAL`, `FINANCE`,
   `CLIENT`) plus matter-level access checks for non-admin staff.
 - Client users see only their own client record, matters, invoices, receipts,
   shared documents and enquiries.
 - Platform console signs in with `PLATFORM_ADMIN_EMAIL` and either
   `PLATFORM_ADMIN_PASSWORD`, the platform admin account password, or
-  `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` when no dedicated password is set.
+  `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` when no dedicated password is set. The
+  first sign-in prompts for TOTP enrolment; later sign-ins require the code.
   Impersonation requires recorded tenant consent and is audited.
 - Uploads are stored outside the web root. Downloads use signed, expiring URLs.
+  Documents support folders, versioning, check-out, legal hold, retention and
+  an optional `VIRUS_SCAN_CMD` hook that deletes infected uploads.
 - Errors return a stable code and message; stack traces stay in server logs.
 - Security headers, CORS allowlist, request size limits and rate limiting are
   enabled in `src/server.ts`.
@@ -133,12 +142,15 @@ npm test          # Vitest, requires a live PostgreSQL and DATABASE_URL
 npm run build     # prisma generate + tsc
 ```
 
-The suite covers authentication, permissions, matter-level access, tenant
+The suite covers authentication, permissions, matter-level access, ethical
+walls, closure checklists, litigation history, attendance and timers, tenant
 isolation on every new table, conflict checks, invoice/GST rounding, payment
 allocation and offsets, ageing, trust invariants, maker-checker, reversals,
-document permissions, portal isolation, workflow transitions, report totals, AI
-retrieval boundaries, webhook signatures, API-key scopes, plan limits, trial
-expiry, suspension, impersonation audit and tenant export.
+document permissions, folders, check-out, legal hold, scan hook, portal
+isolation, workflow transitions, report totals and PDF export, AI retrieval
+boundaries, webhook signatures, API-key scopes, plan limits, trial expiry,
+suspension, impersonation audit and tenant export. Current baseline: 13 files,
+81 tests.
 
 GitHub Actions runs the same suite against PostgreSQL 16. See
 `.github/workflows/ci.yml`.
@@ -159,17 +171,27 @@ See [.env.example](.env.example). Required:
 
 Optional: `PLATFORM_ADMIN_TOKEN`, `PORT`, `LOG_LEVEL`, `APP_URL`,
 `TRUSTED_ORIGINS`, `STORAGE_DIR`, `UPLOAD_MAX_BYTES`,
-`SIGNED_URL_TTL_SECONDS`, `SESSION_TTL_HOURS`, `SMTP_*`, `AI_*`, `PAYMENT_*`,
-`ESIGNATURE_*`, `SEED_DEMO`, `TRIAL_DAYS`, `DEFAULT_GST_RATE_BPS`.
+`SIGNED_URL_TTL_SECONDS`, `SESSION_TTL_HOURS`, `VIRUS_SCAN_CMD`, `SMTP_*`,
+`AI_*`, `PAYMENT_*`, `ESIGNATURE_*`, `SEED_DEMO`, `TRIAL_DAYS`,
+`DEFAULT_GST_RATE_BPS`.
+
+Backups are encrypted when `BACKUP_GPG_RECIPIENT` or
+`BACKUP_GPG_PASSPHRASE_FILE` is set. Set `BACKUP_INCLUDE_FILES=true` to archive
+`STORAGE_DIR` alongside the database.
 
 Never commit a real `.env`. `.env.example` contains placeholders only.
 
 ## Operations
 
+- [Installation guide](docs/INSTALLATION.md) — local, Compose and production.
 - [Deployment guide](DEPLOYMENT.md) — Vultr + Coolify, Docker Compose and
   single-container modes.
-- [Backup and restore](docs/BACKUP.md) — `pg_dump`, restore, verification,
-  disaster recovery.
+- [User guide by role](docs/USER_GUIDE.md) — partner, lawyer, paralegal,
+  finance, client and platform administrator.
+- [Administrator guide](docs/ADMIN_GUIDE.md) — users, security, backups,
+  integrations and professional-validation sign-off.
+- [Backup and restore](docs/BACKUP.md) — encrypted `pg_dump`, file archives,
+  restore, verification, RTO/RPO and disaster recovery.
 - [Product roadmap](docs/ROADMAP.md).
 - [Known limitations](docs/KNOWN_LIMITATIONS.md).
 

@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
+import { promisify } from "node:util";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { config } from "./config";
@@ -73,4 +75,26 @@ export function verifyDownloadToken(token: string): { key: string; tenantId: str
   };
   if (!parsed.exp || parsed.exp < Date.now()) throw badRequest("Download link has expired");
   return { key: parsed.key, tenantId: parsed.tenantId };
+}
+
+export interface ScanResult {
+  status: "CLEAN" | "INFECTED" | "ERROR" | "SKIPPED";
+  detail: string;
+}
+
+/** Runs the configured scanner against a stored object. Exit 0 is clean, 1 is infected. */
+export async function scanObject(key: string): Promise<ScanResult> {
+  if (!config.virusScanCommand) {
+    return { status: "SKIPPED", detail: "No VIRUS_SCAN_CMD configured" };
+  }
+  try {
+    await promisify(execFile)(config.virusScanCommand, [objectPath(key)], { timeout: 30_000 });
+    return { status: "CLEAN", detail: "Scanner exited 0" };
+  } catch (error) {
+    const err = error as { code?: number | string; stderr?: string; message?: string };
+    if (err.code === 1) {
+      return { status: "INFECTED", detail: (err.stderr ?? err.message ?? "Scanner reported a threat").slice(0, 1000) };
+    }
+    return { status: "ERROR", detail: (err.stderr ?? err.message ?? "Scanner failed").slice(0, 1000) };
+  }
 }
