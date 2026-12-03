@@ -222,6 +222,35 @@ describe("report exports and security headers", () => {
     });
     expect(res.statusCode).toBe(401);
   });
+
+  it("accepts a browser same-origin request when the proxy hides the public host", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: {
+        origin: "https://pnglegal360.example",
+        host: "app:3000",
+        "sec-fetch-site": "same-origin",
+      },
+      payload: { email: "nobody@example.com", password: "wrong-password" },
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it("still blocks a cross-site browser request that lies about its host", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: {
+        origin: "https://evil.example",
+        host: "app:3000",
+        "sec-fetch-site": "cross-site",
+      },
+      payload: { email: "attacker@example.com", password: "wrong-password" },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().code).toBe("CSRF_ORIGIN");
+  });
 });
 
 describe("platform super-admin MFA", () => {
