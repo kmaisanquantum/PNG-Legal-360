@@ -123,6 +123,7 @@ button.small { padding: 0.32rem 0.55rem; font-size: 0.8rem; }
 .top-actions { display: flex; align-items: center; gap: 0.4rem; margin-left: auto; }
 .menu-toggle { display: none; }
 .pill { background: #fff4d6; color: #7a5a0b; border-radius: 999px; padding: 0.25rem 0.6rem; font-size: 0.75rem; font-weight: 700; }
+.pill.bad { background: var(--red); color: #fff; }
 .badge { background: var(--red); color: #fff; border-radius: 999px; padding: 0.05rem 0.4rem; font-size: 0.7rem; }
 .view { padding: 1.3rem 1.4rem 3rem; max-width: 1250px; width: 100%; }
 
