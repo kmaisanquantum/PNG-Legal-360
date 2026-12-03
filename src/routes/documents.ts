@@ -7,7 +7,7 @@ import { getMatterOrThrow, visibleMatterIds } from "../lib/access";
 import { badRequest, forbidden, notFound } from "../lib/errors";
 import { parse, zUuid } from "../lib/validation";
 import { config } from "../lib/config";
-import { deleteObject, readObject, saveObject, signedDownloadToken } from "../lib/storage";
+import { deleteObject, readObject, saveObject, scanObject, signedDownloadToken } from "../lib/storage";
 import { audit, toJson } from "./helpers";
 import { canClientDownload, getDocumentOrThrow, mergeTemplate } from "../services/documents";
 
@@ -183,6 +183,11 @@ export async function registerDocumentRoutes(app: FastifyInstance) {
     const document = await withTenant(ctx.tenantId, async (tx) => {
       const matter = await getMatterOrThrow(tx, ctx, request.params.id, "EDIT");
       const stored = await saveObject(ctx.tenantId, upload.file.filename, upload.buffer);
+      const scan = await scanObject(stored.key);
+      if (scan.status === "INFECTED") {
+        await deleteObject(stored.key);
+        throw badRequest("File failed the virus scan");
+      }
       const text = /^text\//.test(upload.file.mimetype) || /\.(txt|md|csv)$/i.test(upload.file.filename)
         ? upload.buffer.toString("utf8").slice(0, 1_000_000)
         : null;
@@ -191,6 +196,7 @@ export async function registerDocumentRoutes(app: FastifyInstance) {
         data: {
           tenantId: ctx.tenantId,
           matterId: matter.id,
+          folderId: upload.field("folderId") ?? null,
           name: upload.field("name") ?? upload.file.filename.slice(0, 240),
           category: upload.field("category") ?? null,
           storageKey: stored.key,
@@ -198,6 +204,9 @@ export async function registerDocumentRoutes(app: FastifyInstance) {
           sizeBytes: stored.sizeBytes,
           visibility,
           contentText: text,
+          virusScanStatus: scan.status,
+          virusScanDetail: scan.detail,
+          virusScannedAt: new Date(),
           createdBy: ctx.userId,
         },
       });
@@ -270,6 +279,11 @@ export async function registerDocumentRoutes(app: FastifyInstance) {
     const document = await withTenant(ctx.tenantId, async (tx) => {
       const existing = await getDocumentOrThrow(tx, ctx, request.params.id, "EDIT");
       const stored = await saveObject(ctx.tenantId, upload.file.filename, upload.buffer);
+      const scan = await scanObject(stored.key);
+      if (scan.status === "INFECTED") {
+        await deleteObject(stored.key);
+        throw badRequest("File failed the virus scan");
+      }
       const text = /^text\//.test(upload.file.mimetype) ? upload.buffer.toString("utf8").slice(0, 1_000_000) : existing.contentText;
       const version = existing.version + 1;
       const updated = await tx.document.update({
@@ -280,6 +294,9 @@ export async function registerDocumentRoutes(app: FastifyInstance) {
           version,
           contentText: text,
           mimeType: upload.file.mimetype || existing.mimeType,
+          virusScanStatus: scan.status,
+          virusScanDetail: scan.detail,
+          virusScannedAt: new Date(),
         },
       });
       await tx.documentVersion.create({
@@ -307,6 +324,7 @@ export async function registerDocumentRoutes(app: FastifyInstance) {
         name: z.string().min(1).max(240).optional(),
         category: z.string().max(80).nullable().optional(),
         visibility: z.enum(VISIBILITIES).optional(),
+        folderId: zUuid.nullable().optional(),
         retentionUntil: z.coerce.date().nullable().optional(),
       }),
       request.body
@@ -354,6 +372,7 @@ export async function registerDocumentRoutes(app: FastifyInstance) {
     assertPermission(ctx, "document:write");
     await withTenant(ctx.tenantId, async (tx) => {
       const existing = await getDocumentOrThrow(tx, ctx, request.params.id, "EDIT");
+      if (existing.legalHold) throw badRequest("Document is under legal hold and cannot be deleted");
       if (existing.retentionUntil && existing.retentionUntil > new Date()) {
         throw badRequest("Document is under a retention policy and cannot be deleted yet");
       }
@@ -362,5 +381,150 @@ export async function registerDocumentRoutes(app: FastifyInstance) {
       await audit(tx, request, "DOCUMENT_DELETED", "Document", existing.id, { name: existing.name });
     });
     return { ok: true };
+  });
+
+  app.get("/api/document-folders", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "document:read");
+    const query = request.query as Record<string, unknown>;
+    const matterId = query.matterId ? String(query.matterId) : undefined;
+    const ids = await withTenant(ctx.tenantId, (tx) => visibleMatterIds(tx, ctx));
+    const folders = await withTenant(ctx.tenantId, (tx) =>
+      tx.documentFolder.findMany({
+        where: {
+          ...(matterId ? { matterId } : {}),
+          ...(ids === null ? {} : { OR: [{ matterId: { in: ids } }, { matterId: null }] }),
+        },
+        orderBy: { path: "asc" },
+      })
+    );
+    return { folders };
+  });
+
+  app.post("/api/document-folders", async (request, reply) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "document:write");
+    const body = parse(
+      z.object({
+        matterId: zUuid.optional(),
+        parentId: zUuid.optional(),
+        name: z.string().min(1).max(120),
+      }),
+      request.body
+    );
+    const folder = await withTenant(ctx.tenantId, async (tx) => {
+      if (body.matterId) await getMatterOrThrow(tx, ctx, body.matterId, "EDIT");
+      let parentPath = "/";
+      if (body.parentId) {
+        const parent = await tx.documentFolder.findFirst({ where: { id: body.parentId } });
+        if (!parent) throw notFound("Parent folder not found");
+        if (parent.matterId !== (body.matterId ?? null)) throw badRequest("Parent folder belongs to another matter");
+        parentPath = parent.path;
+      }
+      const path = `${parentPath.replace(/\/$/, "")}/${body.name.replace(/^\/+/, "")}`;
+      const created = await tx.documentFolder.create({
+        data: {
+          tenantId: ctx.tenantId,
+          matterId: body.matterId ?? null,
+          parentId: body.parentId ?? null,
+          name: body.name,
+          path,
+          createdBy: ctx.userId,
+        },
+      });
+      await audit(tx, request, "DOCUMENT_FOLDER_CREATED", "DocumentFolder", created.id, { path });
+      return created;
+    });
+    return reply.code(201).send({ folder });
+  });
+
+  app.post<{ Params: { id: string } }>("/api/documents/:id/checkout", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "document:write");
+    const document = await withTenant(ctx.tenantId, async (tx) => {
+      const existing = await getDocumentOrThrow(tx, ctx, request.params.id, "EDIT");
+      if (existing.checkedOutBy && existing.checkedOutBy !== ctx.userId) {
+        throw badRequest("Document is checked out by another user");
+      }
+      const updated = await tx.document.update({
+        where: { id: existing.id },
+        data: { checkedOutBy: ctx.userId, checkedOutAt: new Date() },
+      });
+      await audit(tx, request, "DOCUMENT_CHECKED_OUT", "Document", updated.id, {});
+      return updated;
+    });
+    return { document };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/documents/:id/checkin", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "document:write");
+    const document = await withTenant(ctx.tenantId, async (tx) => {
+      const existing = await getDocumentOrThrow(tx, ctx, request.params.id, "EDIT");
+      if (
+        existing.checkedOutBy &&
+        existing.checkedOutBy !== ctx.userId &&
+        ctx.role !== "ADMIN" &&
+        ctx.role !== "PARTNER"
+      ) {
+        throw forbidden("Only the user who checked out the document can check it in");
+      }
+      const updated = await tx.document.update({
+        where: { id: existing.id },
+        data: { checkedOutBy: null, checkedOutAt: null },
+      });
+      await audit(tx, request, "DOCUMENT_CHECKED_IN", "Document", updated.id, {});
+      return updated;
+    });
+    return { document };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/documents/:id/legal-hold", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "document:write");
+    if (ctx.role !== "ADMIN" && ctx.role !== "PARTNER") {
+      throw forbidden("Only a partner or administrator can change a legal hold");
+    }
+    const body = parse(
+      z.object({ hold: z.boolean(), reason: z.string().max(1000).optional() }),
+      request.body
+    );
+    if (body.hold && !body.reason) throw badRequest("A reason is required for a legal hold");
+    const document = await withTenant(ctx.tenantId, async (tx) => {
+      const existing = await getDocumentOrThrow(tx, ctx, request.params.id, "EDIT");
+      const updated = await tx.document.update({
+        where: { id: existing.id },
+        data: {
+          legalHold: body.hold,
+          legalHoldReason: body.hold ? body.reason ?? null : null,
+          legalHoldAt: body.hold ? new Date() : null,
+        },
+      });
+      await audit(tx, request, body.hold ? "DOCUMENT_LEGAL_HOLD_SET" : "DOCUMENT_LEGAL_HOLD_RELEASED", "Document", updated.id, {
+        reason: body.reason ?? null,
+      });
+      return updated;
+    });
+    return { document };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/documents/:id/scan", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "document:write");
+    const document = await withTenant(ctx.tenantId, async (tx) => {
+      const existing = await getDocumentOrThrow(tx, ctx, request.params.id, "EDIT");
+      const scan = await scanObject(existing.storageKey);
+      const updated = await tx.document.update({
+        where: { id: existing.id },
+        data: {
+          virusScanStatus: scan.status,
+          virusScanDetail: scan.detail,
+          virusScannedAt: new Date(),
+        },
+      });
+      await audit(tx, request, "DOCUMENT_SCANNED", "Document", updated.id, { status: scan.status });
+      return updated;
+    });
+    return { document };
   });
 }

@@ -12,7 +12,20 @@ export function isPrivileged(auth: AuthContext): boolean {
 /** Returns null when the role can see every matter. */
 export async function visibleMatterIds(tx: TenantTx, auth: AuthContext): Promise<string[] | null> {
   if (auth.isApiKey) return null;
-  if (auth.role === "ADMIN" || auth.role === "PARTNER") return null;
+
+  const walled = auth.userId
+    ? await tx.matterEthicalWall.findMany({
+        where: { userId: auth.userId },
+        select: { matterId: true },
+      })
+    : [];
+  const blocked = new Set(walled.map((w) => w.matterId));
+
+  if (auth.role === "ADMIN" || auth.role === "PARTNER" || auth.role === "FINANCE") {
+    if (blocked.size === 0) return null;
+    const matters = await tx.matter.findMany({ select: { id: true } });
+    return matters.map((m) => m.id).filter((id) => !blocked.has(id));
+  }
 
   if (auth.role === "CLIENT") {
     const link = auth.userId
@@ -25,10 +38,8 @@ export async function visibleMatterIds(tx: TenantTx, auth: AuthContext): Promise
       where: { clientId: link.clientId },
       select: { id: true },
     });
-    return matters.map((m) => m.id);
+    return matters.map((m) => m.id).filter((id) => !blocked.has(id));
   }
-
-  if (auth.role === "FINANCE") return null;
 
   const [assigned, explicit] = await Promise.all([
     tx.matterLawyer.findMany({ where: { userId: auth.userId! }, select: { matterId: true } }),
@@ -37,7 +48,7 @@ export async function visibleMatterIds(tx: TenantTx, auth: AuthContext): Promise
   const ids = new Set<string>();
   for (const row of assigned) ids.add(row.matterId);
   for (const row of explicit) ids.add(row.matterId);
-  return [...ids];
+  return [...ids].filter((id) => !blocked.has(id));
 }
 
 export async function matterWhere(auth: AuthContext, tx: TenantTx) {
@@ -56,6 +67,14 @@ export async function getMatterOrThrow(
   if (!matter) throw notFound("Matter not found");
 
   if (auth.isApiKey) return matter;
+
+  if (auth.userId) {
+    const wall = await tx.matterEthicalWall.findFirst({
+      where: { matterId: matter.id, userId: auth.userId },
+      select: { id: true },
+    });
+    if (wall) throw forbidden("Ethical wall: access to this matter is blocked");
+  }
 
   if (auth.role === "CLIENT") {
     const link = auth.userId

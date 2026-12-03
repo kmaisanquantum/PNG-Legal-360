@@ -30,13 +30,16 @@ publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
 - `src/server.ts` — Fastify bootstrap: security headers, CORS, rate limit,
   static files, error/404 handlers, graceful shutdown.
 - `src/routes/auth.ts` — login, sessions, TOTP, password reset, lockout.
-- `src/routes/*.ts` — clients, matters, billing, trust, diary, documents,
-  portal, reports, AI, integrations, SaaS, platform.
+- `src/routes/*.ts` — clients, matters (including ethical walls, closure
+  checklists and litigation history), billing (time, attendance, timers),
+  trust, diary, documents (folders, check-out, legal hold, scan), portal,
+  reports, AI, integrations, SaaS, platform.
 - `src/lib/tenant-db.ts` — Prisma client plus `withTenant(tenantId, fn)`.
 - `src/lib/auth.ts` — session lookup, `requireAuth`, `requirePlatform`.
 - `src/lib/permissions.ts` — role matrix and `assertPermission`.
 - `src/lib/access.ts` — matter-level access and plan limits.
 - `src/lib/config.ts` — validated environment configuration.
+- `src/lib/pdf.ts` — dependency-free PDF table writer for reports.
 - `prisma/schema.prisma` — full data model.
 - `prisma/sql/001_rls.sql` — base grants, RLS, append-only audit trigger.
 - `prisma/sql/002_rls_all.sql` — RLS for later tenant tables.
@@ -59,6 +62,9 @@ publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
   `invalid URI query parameter`. Strip the query string before calling them.
 - **Audit log is append-only.** No UPDATE/DELETE grant and a trigger raises an
   exception. Do not "fix" a failing delete by dropping the trigger.
+- **Browser hardening.** `onSend` adds CSP, anti-framing, nosniff and HSTS in
+  production. Mutating requests with an `Origin` header must match `APP_URL` or
+  `TRUSTED_ORIGINS`; do not remove the check to make a browser test pass.
 - **BigInt serialization.** `AuditLog.id` is `BigInt`; use `serializeAudit()`.
 - **Money is integer toea.** Never use floats. GST is basis points from tenant
   settings. Rounding is half-up per line, then summed.
@@ -71,7 +77,15 @@ publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
   `SECURITY DEFINER` functions owned by `migrator`: under `FORCE ROW LEVEL
   SECURITY` they see no rows.
 - **Matter access.** ADMIN sees all; other staff see assigned matters only.
-  CLIENT users are scoped to one `clientId`.
+  CLIENT users are scoped to one `clientId`. Ethical walls override every role
+  and grant for the named user, including the responsible lawyer and partners.
+  Only ADMIN/PARTNER can create or remove a wall; wall creation also removes
+  the user's matter assignment and access grant.
+- **Closure is gated.** Every `required` `MatterClosureItem` must be complete
+  before a matter can close. Do not bypass the check in the route.
+- **Timers.** One `RUNNING` timer per user. A stopped timer is committed into a
+  normal draft time entry through `createTimeEntry`; it never writes an
+  approved or issued record directly.
 - **Platform routes are separate.** `/api/platform/*` requires
   `X-Platform-Token` (`PLATFORM_ADMIN_TOKEN` or `ADMIN_TOKEN`). The browser
   console also accepts the platform admin account password or the platform
@@ -85,6 +99,13 @@ publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
 - **Two tsconfigs.** `tsconfig.json` (ESNext/Bundler) is for Vitest;
   `tsconfig.build.json` emits CommonJS into `dist/`. The package has no
   `"type": "module"`.
+- **Documents.** Legal hold blocks deletion even when retention has expired.
+  Uploads run `VIRUS_SCAN_CMD` when configured; exit 0 is clean, exit 1 is
+  infected. Infected files are deleted before the record is kept.
+- **Backups.** `scripts/backup.sh` can encrypt with `BACKUP_GPG_RECIPIENT` or
+  `BACKUP_GPG_PASSPHRASE_FILE` and archive `STORAGE_DIR` when
+  `BACKUP_INCLUDE_FILES=true`. `scripts/restore.sh` decrypts `.gpg` with the
+  passphrase file, then re-applies every RLS script.
 - **`EMBEDDED_DB=true` runs PostgreSQL inside the app container.** The cluster
   lives in `$PGDATA` (default `/var/lib/postgresql/data/pg`) and the generated
   `app_user` password is stored in `/var/lib/postgresql/data/.app_db_password`.
@@ -112,8 +133,8 @@ Tests hit a real database and assert RLS behaviour. They need `DATABASE_URL` for
 DATABASE_URL="postgresql://app_user:<pw>@localhost:5432/deepslegal" npm test
 ```
 
-Current baseline: 12 files, 67 tests. Add tests for every permission, tenant
-isolation and money/trust calculation change.
+Current baseline: 13 files, 81 tests. Add tests for every permission, tenant
+isolation, ethical-wall, closure, timer and money/trust calculation change.
 
 ## Docs
 

@@ -127,7 +127,9 @@ openssl rand -hex 32   # PLATFORM_ADMIN_TOKEN (optional, separate)
 `PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD`; store the password as a
 Coolify secret and use a unique value. If `PLATFORM_ADMIN_PASSWORD` is not set,
 the platform admin account password or `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` is
-accepted instead, so the console still works on an existing deployment. The
+accepted instead, so the console still works on an existing deployment. A
+random `ADMIN_TOKEN` is not a human password: if the console rejects the
+password you use, set `PLATFORM_ADMIN_PASSWORD` explicitly and restart. The
 default platform email is `kmaisan@dspng.tech`. `ADMIN_TOKEN` and optional
 `PLATFORM_ADMIN_TOKEN` remain available for direct platform API access. Tenant
 users sign in with email, password and optional TOTP. Treat every secret like a
@@ -399,6 +401,8 @@ API a plain start command.
 | API returns 500 `permission denied for table` | RLS grants not applied | Redeploy; check `[init-db] applying row-level security` in logs |
 | `/api/health` returns `{"status":"degraded","db":"unreachable"}` or API returns 503 `DATABASE_UNAVAILABLE` | PostgreSQL is stopped, still starting, or `DATABASE_URL` points at the wrong host/port | Restart the database resource; for embedded mode restart the app with rolling updates off; confirm `DATABASE_URL` and check the database logs |
 | 401 on every API call | Session expired, or wrong platform token | Sign in again for tenant calls; use the exact `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` for `/api/platform/*` |
+| Platform console says login is not configured, or rejects the password | `PLATFORM_ADMIN_PASSWORD` is unset and the random `ADMIN_TOKEN` is not a browser password | Set `PLATFORM_ADMIN_PASSWORD` to the intended password in Coolify, redeploy or restart, sign in, then enrol TOTP. A lockout clears after 15 minutes. |
+| Platform console returns `MFA_REQUIRED` | MFA is enabled and no `totp` was submitted | Enter the current authenticator code with the password |
 | Certificate fails | DNS not pointing at the server, or port 80 blocked | Fix DNS/firewall, then retry HTTPS in Coolify |
 | `no space left on device` | Docker images and volumes | `docker system prune -af` and resize the disk |
 | Healthcheck failing but app logs look fine | App not listening on 3000 | Confirm `PORT=3000` and the container is `expose`d |

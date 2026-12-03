@@ -73,8 +73,34 @@ export function buildServer() {
   });
   app.register(fastifySwaggerUi, { routePrefix: "/api/docs" });
 
+  app.addHook("onSend", async (_request, reply, payload) => {
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("X-Frame-Options", "DENY");
+    reply.header("Referrer-Policy", "no-referrer");
+    reply.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    reply.header("Cross-Origin-Opener-Policy", "same-origin");
+    reply.header(
+      "Content-Security-Policy",
+      "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; " +
+        "img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'"
+    );
+    if (config.isProduction) {
+      reply.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    }
+    return payload;
+  });
+
   app.addHook("onRequest", async (request, reply) => {
     const url = request.raw.url ?? "";
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+      const origin = request.headers.origin;
+      if (origin) {
+        const allowed = new Set([config.appUrl, ...config.trustedOrigins]);
+        if (!allowed.has(origin)) {
+          return reply.code(403).send({ error: "Cross-origin request blocked", code: "CSRF_ORIGIN" });
+        }
+      }
+    }
     if (!url.startsWith("/api/") || isPublic(url)) return;
 
     let auth = null;

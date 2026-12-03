@@ -113,4 +113,46 @@ describe("document repositories and versions", () => {
     const cross = await inject(app, "GET", `/api/documents/${upload.json().document.id}`, b.firm.token);
     expect(cross.statusCode).toBe(404);
   });
+
+  it("organises folders, enforces check-out and legal hold, and exposes the scan hook", async () => {
+    const s = await setup();
+    const upload = await uploadFile(
+      app,
+      s.firm.token,
+      `/api/matters/${s.matterId}/documents`,
+      "authorities.txt",
+      Buffer.from("Supreme Court authorities")
+    );
+    expect(upload.statusCode).toBe(201);
+    const id = upload.json().document.id;
+    expect(upload.json().document.virusScanStatus).toBe("SKIPPED");
+
+    const folder = await inject(app, "POST", "/api/document-folders", s.firm.token, {
+      matterId: s.matterId,
+      name: "Authorities",
+    });
+    expect(folder.statusCode).toBe(201);
+    expect(folder.json().folder.path).toBe("/Authorities");
+
+    const filed = await inject(app, "PATCH", `/api/documents/${id}`, s.firm.token, {
+      folderId: folder.json().folder.id,
+    });
+    expect(filed.statusCode).toBe(200);
+
+    expect((await inject(app, "POST", `/api/documents/${id}/checkout`, s.firm.token)).statusCode).toBe(200);
+    expect((await inject(app, "POST", `/api/documents/${id}/checkout`, s.lawyer.token)).statusCode).toBe(400);
+    expect((await inject(app, "POST", `/api/documents/${id}/checkin`, s.firm.token)).statusCode).toBe(200);
+
+    const hold = await inject(app, "POST", `/api/documents/${id}/legal-hold`, s.firm.token, {
+      hold: true,
+      reason: "Anticipated litigation",
+    });
+    expect(hold.statusCode).toBe(200);
+    expect((await inject(app, "DELETE", `/api/documents/${id}`, s.firm.token)).statusCode).toBe(400);
+    expect(
+      (await inject(app, "POST", `/api/documents/${id}/legal-hold`, s.firm.token, { hold: false })).statusCode
+    ).toBe(200);
+    expect((await inject(app, "POST", `/api/documents/${id}/scan`, s.firm.token)).statusCode).toBe(200);
+    expect((await inject(app, "DELETE", `/api/documents/${id}`, s.firm.token)).statusCode).toBe(200);
+  });
 });

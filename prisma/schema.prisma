@@ -333,8 +333,8 @@ model User {
   mfaEnabled     Boolean    @default(false)
   mfaSecretEnc   String?
   failedAttempts Int        @default(0)
-  lockedUntil     DateTime?
-  lastLoginAt     DateTime?
+  lockedUntil    DateTime?
+  lastLoginAt    DateTime?
   mustChangePass Boolean    @default(false)
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
@@ -584,17 +584,20 @@ model Matter {
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 
-  client        Client             @relation(fields: [clientId], references: [id])
-  tasks         MatterTask[]
-  milestones    MatterMilestone[]
-  parties       MatterParty[]
-  lawyers       MatterLawyer[]
-  notes         MatterNote[]
-  diaryEntries  CourtDiaryEntry[]
-  files         CaseFile[]
-  timeEntries   TimeEntry[]
-  disbursements Disbursement[]
-  invoices      Invoice[]
+  client           Client              @relation(fields: [clientId], references: [id])
+  tasks            MatterTask[]
+  milestones       MatterMilestone[]
+  parties          MatterParty[]
+  lawyers          MatterLawyer[]
+  notes            MatterNote[]
+  diaryEntries     CourtDiaryEntry[]
+  files            CaseFile[]
+  timeEntries      TimeEntry[]
+  disbursements    Disbursement[]
+  invoices         Invoice[]
+  ethicalWalls     MatterEthicalWall[]
+  closureItems     MatterClosureItem[]
+  litigationEvents LitigationEvent[]
 
   @@unique([tenantId, reference])
   @@index([tenantId, clientId])
@@ -973,6 +976,7 @@ model Document {
   tenantId         String             @db.Uuid
   matterId         String?            @db.Uuid
   templateId       String?            @db.Uuid
+  folderId         String?            @db.Uuid
   name             String
   category         String?
   storageKey       String
@@ -983,6 +987,14 @@ model Document {
   visibility       DocumentVisibility @default(INTERNAL)
   contentText      String?
   retentionUntil   DateTime?
+  legalHold        Boolean            @default(false)
+  legalHoldReason  String?
+  legalHoldAt      DateTime?
+  checkedOutBy     String?            @db.Uuid
+  checkedOutAt     DateTime?
+  virusScanStatus  String             @default("NOT_SCANNED")
+  virusScanDetail  String?
+  virusScannedAt   DateTime?
   createdBy        String?            @db.Uuid
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
@@ -991,6 +1003,20 @@ model Document {
 
   @@index([tenantId, matterId])
   @@index([tenantId, name])
+}
+
+model DocumentFolder {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  matterId  String?  @db.Uuid
+  parentId  String?  @db.Uuid
+  name      String
+  path      String
+  createdBy String?  @db.Uuid
+  createdAt DateTime @default(now())
+
+  @@unique([tenantId, matterId, path])
+  @@index([tenantId, matterId])
 }
 
 model DocumentVersion {
@@ -1360,16 +1386,16 @@ enum CourtFilingStatus {
 }
 
 model PaymentIntent {
-  id          String              @id @default(uuid()) @db.Uuid
-  tenantId    String              @db.Uuid
-  invoiceId   String              @db.Uuid
-  amountToea  Int
-  provider    String              @default("stub")
-  reference   String              @unique
-  status      PaymentIntentStatus @default(PENDING)
-  createdBy   String?             @db.Uuid
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
+  id         String              @id @default(uuid()) @db.Uuid
+  tenantId   String              @db.Uuid
+  invoiceId  String              @db.Uuid
+  amountToea Int
+  provider   String              @default("stub")
+  reference  String              @unique
+  status     PaymentIntentStatus @default(PENDING)
+  createdBy  String?             @db.Uuid
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
 
   @@index([tenantId, invoiceId])
 }
@@ -1388,5 +1414,91 @@ model CourtFiling {
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
+  @@index([tenantId, matterId])
+}
+
+model MatterEthicalWall {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @db.Uuid
+  matterId  String   @db.Uuid
+  userId    String   @db.Uuid
+  reason    String
+  createdBy String?  @db.Uuid
+  createdAt DateTime @default(now())
+
+  matter Matter @relation(fields: [matterId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, matterId, userId])
+  @@index([tenantId, userId])
+  @@index([tenantId, matterId])
+}
+
+model MatterClosureItem {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  matterId    String    @db.Uuid
+  label       String
+  required    Boolean   @default(true)
+  completedAt DateTime?
+  completedBy String?   @db.Uuid
+  createdBy   String?   @db.Uuid
+  createdAt   DateTime  @default(now())
+
+  matter Matter @relation(fields: [matterId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, matterId])
+}
+
+model LitigationEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  matterId    String   @db.Uuid
+  eventDate   DateTime
+  eventType   String
+  description String
+  court       String?
+  outcome     String?
+  nextStep    String?
+  createdBy   String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  matter Matter @relation(fields: [matterId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, matterId, eventDate])
+}
+
+model Attendance {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @db.Uuid
+  userId    String    @db.Uuid
+  date      DateTime  @db.Date
+  checkIn   DateTime?
+  checkOut  DateTime?
+  status    String    @default("PRESENT")
+  notes     String?
+  createdBy String?   @db.Uuid
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([tenantId, userId, date])
+  @@index([tenantId, date])
+}
+
+model TimeTimer {
+  id           String    @id @default(uuid()) @db.Uuid
+  tenantId     String    @db.Uuid
+  userId       String    @db.Uuid
+  matterId     String    @db.Uuid
+  activityType String    @default("GENERAL")
+  narrative    String?
+  startedAt    DateTime  @default(now())
+  stoppedAt    DateTime?
+  minutes      Int?
+  status       String    @default("RUNNING")
+  createdBy    String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([tenantId, userId, status])
   @@index([tenantId, matterId])
 }

@@ -145,6 +145,234 @@ export async function registerBillingRoutes(app: FastifyInstance) {
     return reply.code(207).send({ results });
   });
 
+  app.get("/api/attendance", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "time:read");
+    const query = request.query as Record<string, unknown>;
+    const privileged = ["ADMIN", "PARTNER", "FINANCE"].includes(ctx.role);
+    const userId = privileged && query.userId ? String(query.userId) : ctx.userId;
+    const records = await withTenant(ctx.tenantId, (tx) =>
+      tx.attendance.findMany({
+        where: {
+          ...(userId ? { userId } : {}),
+          ...(query.from || query.to
+            ? {
+                date: {
+                  ...(query.from ? { gte: new Date(String(query.from)) } : {}),
+                  ...(query.to ? { lte: new Date(String(query.to)) } : {}),
+                },
+              }
+            : {}),
+        },
+        orderBy: { date: "desc" },
+        take: 366,
+      })
+    );
+    return { attendance: records };
+  });
+
+  app.post("/api/attendance", async (request, reply) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "time:write");
+    const body = parse(
+      z.object({
+        date: z.coerce.date(),
+        status: z.enum(["PRESENT", "REMOTE", "COURT", "LEAVE", "ABSENT"]).optional(),
+        checkIn: z.coerce.date().optional(),
+        checkOut: z.coerce.date().optional(),
+        notes: z.string().max(2000).optional(),
+        userId: zUuid.optional(),
+      }),
+      request.body
+    );
+    const privileged = ["ADMIN", "PARTNER", "FINANCE"].includes(ctx.role);
+    const userId = body.userId && privileged ? body.userId : ctx.userId;
+    if (!userId) throw badRequest("A user is required");
+    if (!privileged && body.userId && body.userId !== ctx.userId) {
+      throw forbidden("You can only record your own attendance");
+    }
+    const date = new Date(body.date);
+    date.setUTCHours(0, 0, 0, 0);
+    const record = await withTenant(ctx.tenantId, async (tx) => {
+      const membership = await tx.membership.findFirst({ where: { userId, active: true } });
+      if (!membership) throw badRequest("User is not a member of this firm");
+      const saved = await tx.attendance.upsert({
+        where: { tenantId_userId_date: { tenantId: ctx.tenantId, userId, date } },
+        create: {
+          tenantId: ctx.tenantId,
+          userId,
+          date,
+          status: body.status ?? "PRESENT",
+          checkIn: body.checkIn ?? null,
+          checkOut: body.checkOut ?? null,
+          notes: body.notes ?? null,
+          createdBy: ctx.userId,
+        },
+        update: {
+          status: body.status,
+          checkIn: body.checkIn,
+          checkOut: body.checkOut,
+          notes: body.notes,
+        },
+      });
+      await audit(tx, request, "ATTENDANCE_RECORDED", "Attendance", saved.id, {
+        userId,
+        date: date.toISOString().slice(0, 10),
+        status: saved.status,
+      });
+      return saved;
+    });
+    return reply.code(201).send({ attendance: record });
+  });
+
+  app.patch<{ Params: { id: string } }>("/api/attendance/:id", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "time:write");
+    const body = parse(
+      z.object({
+        status: z.enum(["PRESENT", "REMOTE", "COURT", "LEAVE", "ABSENT"]).optional(),
+        checkIn: z.coerce.date().nullable().optional(),
+        checkOut: z.coerce.date().nullable().optional(),
+        notes: z.string().max(2000).nullable().optional(),
+      }),
+      request.body
+    );
+    const record = await withTenant(ctx.tenantId, async (tx) => {
+      const existing = await tx.attendance.findFirst({ where: { id: request.params.id } });
+      if (!existing) throw notFound("Attendance record not found");
+      if (existing.userId !== ctx.userId && !["ADMIN", "PARTNER", "FINANCE"].includes(ctx.role)) {
+        throw forbidden("You can only edit your own attendance");
+      }
+      const updated = await tx.attendance.update({ where: { id: existing.id }, data: body });
+      await audit(tx, request, "ATTENDANCE_UPDATED", "Attendance", updated.id, body);
+      return updated;
+    });
+    return { attendance: record };
+  });
+
+  app.get("/api/timers", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "time:read");
+    const query = request.query as Record<string, unknown>;
+    const privileged = ["ADMIN", "PARTNER"].includes(ctx.role);
+    const timers = await withTenant(ctx.tenantId, (tx) =>
+      tx.timeTimer.findMany({
+        where: {
+          ...(privileged && query.userId ? { userId: String(query.userId) } : { userId: ctx.userId! }),
+          ...(query.status ? { status: String(query.status) } : {}),
+        },
+        orderBy: { startedAt: "desc" },
+        take: 100,
+      })
+    );
+    return { timers };
+  });
+
+  app.post("/api/timers", async (request, reply) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "time:write");
+    const body = parse(
+      z.object({
+        matterId: zUuid,
+        activityType: z.string().max(60).optional(),
+        narrative: z.string().max(2000).optional(),
+      }),
+      request.body
+    );
+    const timer = await withTenant(ctx.tenantId, async (tx) => {
+      await getMatterOrThrow(tx, ctx, body.matterId, "EDIT");
+      const running = await tx.timeTimer.findFirst({
+        where: { userId: ctx.userId!, status: "RUNNING" },
+      });
+      if (running) throw badRequest("Stop the running timer before starting another");
+      const created = await tx.timeTimer.create({
+        data: {
+          tenantId: ctx.tenantId,
+          userId: ctx.userId!,
+          matterId: body.matterId,
+          activityType: body.activityType ?? "GENERAL",
+          narrative: body.narrative ?? null,
+          createdBy: ctx.userId,
+        },
+      });
+      await audit(tx, request, "TIMER_STARTED", "TimeTimer", created.id, {
+        matterId: body.matterId,
+        activityType: created.activityType,
+      });
+      return created;
+    });
+    return reply.code(201).send({ timer });
+  });
+
+  app.post<{ Params: { id: string } }>("/api/timers/:id/stop", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "time:write");
+    const timer = await withTenant(ctx.tenantId, async (tx) => {
+      const existing = await tx.timeTimer.findFirst({ where: { id: request.params.id } });
+      if (!existing) throw notFound("Timer not found");
+      if (existing.userId !== ctx.userId) throw forbidden("You can only stop your own timer");
+      if (existing.status !== "RUNNING") throw badRequest("Timer is not running");
+      const stoppedAt = new Date();
+      const minutes = Math.max(1, Math.round((stoppedAt.getTime() - existing.startedAt.getTime()) / 60000));
+      const updated = await tx.timeTimer.update({
+        where: { id: existing.id },
+        data: { stoppedAt, minutes, status: "STOPPED" },
+      });
+      await audit(tx, request, "TIMER_STOPPED", "TimeTimer", updated.id, { minutes });
+      return updated;
+    });
+    return { timer };
+  });
+
+  app.post<{ Params: { id: string } }>("/api/timers/:id/commit", async (request, reply) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "time:write");
+    const body = parse(
+      z.object({ narrative: z.string().min(1).max(2000).optional(), billable: z.boolean().optional() }),
+      request.body
+    );
+    const existing = await withTenant(ctx.tenantId, (tx) =>
+      tx.timeTimer.findFirst({ where: { id: request.params.id } })
+    );
+    if (!existing) throw notFound("Timer not found");
+    if (existing.userId !== ctx.userId) throw forbidden("You can only commit your own timer");
+    if (existing.status !== "STOPPED" || !existing.minutes) throw badRequest("Stop the timer first");
+    const result = await createTimeEntry(
+      request,
+      {
+        matterId: existing.matterId,
+        lawyerId: existing.userId,
+        date: existing.startedAt,
+        minutes: existing.minutes,
+        activityType: existing.activityType,
+        narrative: body.narrative ?? existing.narrative ?? "Timed work",
+        billable: body.billable,
+      },
+      ctx
+    );
+    await withTenant(ctx.tenantId, async (tx) => {
+      await tx.timeTimer.update({ where: { id: existing.id }, data: { status: "COMMITTED" } });
+      await audit(tx, request, "TIMER_COMMITTED", "TimeTimer", existing.id, {
+        timeEntryId: result.entry.id,
+        minutes: existing.minutes,
+      });
+    });
+    return reply.code(201).send({ timer: { ...existing, status: "COMMITTED" }, timeEntry: result.entry });
+  });
+
+  app.delete<{ Params: { id: string } }>("/api/timers/:id", async (request) => {
+    const ctx = requireAuth(request);
+    assertPermission(ctx, "time:write");
+    await withTenant(ctx.tenantId, async (tx) => {
+      const existing = await tx.timeTimer.findFirst({ where: { id: request.params.id } });
+      if (!existing) throw notFound("Timer not found");
+      if (existing.userId !== ctx.userId) throw forbidden("You can only discard your own timer");
+      await tx.timeTimer.delete({ where: { id: existing.id } });
+      await audit(tx, request, "TIMER_DISCARDED", "TimeTimer", existing.id, { minutes: existing.minutes });
+    });
+    return { ok: true };
+  });
+
   app.patch<{ Params: { id: string } }>("/api/time-entries/:id", async (request) => {
     const ctx = requireAuth(request);
     assertPermission(ctx, "time:write");
