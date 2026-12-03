@@ -11,7 +11,7 @@ HTML/CSS/JS frontend. Deployed with Docker Compose on Coolify.
 | `npm install` | Installs app and dev dependencies |
 | `npm run dev` | Fastify API on `PORT` (default 3000) via tsx |
 | `npm run build` | `prisma generate` + `tsc -p tsconfig.build.json` → `dist/` |
-| `npm start` | Runs the compiled server (`dist/server.js`) |
+| `npm start` | Runs `scripts/start.sh`; with `EMBEDDED_DB=true` it delegates to the entrypoint so PostgreSQL, roles and migrations start first |
 | `npm test` | Vitest; **requires a live PostgreSQL** and `DATABASE_URL` for `app_user` |
 | `npm run db:generate` | Regenerate Prisma client |
 | `npm run db:setup` | Idempotent: create roles, migrate, apply RLS, seed |
