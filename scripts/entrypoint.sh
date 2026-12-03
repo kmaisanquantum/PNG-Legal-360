@@ -12,7 +12,7 @@ export EMBEDDED_DB
 PGDATA_ROOT="${PGDATA_ROOT:-/var/lib/postgresql/data}"
 PGDATA="${PGDATA:-$PGDATA_ROOT/pg}"
 DB_PORT="${PGPORT:-5432}"
-DB_NAME="${POSTGRES_DB:-deepslegal}"
+DB_NAME="${POSTGRES_DB:-pnglegal360}"
 APP_DB_USER="${APP_DB_USER:-app_user}"
 PGBIN=""
 

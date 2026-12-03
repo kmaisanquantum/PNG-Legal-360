@@ -1,6 +1,6 @@
 # Installation guide
 
-DeepsLegal360 is a Node 22 application with PostgreSQL 16. It can run on a
+PNGLegal360 is a Node 22 application with PostgreSQL 16. It can run on a
 single host with embedded PostgreSQL, with Docker Compose, or against a managed
 PostgreSQL service.
 
@@ -16,27 +16,18 @@ npm run db:setup
 npm run dev
 ```
 
-`db:setup` creates the `migrator` and `app_user` roles, applies migrations,
-applies `prisma/sql/*.sql` RLS policies and optionally seeds the demo firm.
+`db:setup` creates the `migrator` and `app_user` roles, applies migrations and
+applies `prisma/sql/*.sql` RLS policies. It does not insert tenant data.
 
-Demo accounts (password `DemoPass1234!`, firm slug `kumul-legal`):
-
-| Role | Email |
-| --- | --- |
-| ADMIN | `meri.kila@kumullegal.pg` |
-| PARTNER | `joseph.kaupa@kumullegal.pg` |
-| LAWYER | `jacob.wani@kumullegal.pg` |
-| PARALEGAL | `grace.aihi@kumullegal.pg` |
-| FINANCE | `lina.tovirika@kumullegal.pg` |
-| CLIENT | `rebecca.kora@pngcoffee.pg` |
-
-**Change or remove every demo account before real use.** Set
-`SEED_DEMO=false` in production.
+Open `http://localhost:3000` and choose **Register a new firm**, or call
+`POST /api/onboarding`. That creates the tenant, its subscription and its first
+ADMIN user. To restrict who can create firms, set `ONBOARDING_TOKEN` and send
+it in the `X-Onboarding-Token` header.
 
 ## Tests and build
 
 ```bash
-DATABASE_URL='postgresql://app_user:…@localhost:5432/deepslegal?schema=public' npm test
+DATABASE_URL='postgresql://app_user:…@localhost:5432/pnglegal360?schema=public' npm test
 npm run build
 npm start
 ```
@@ -59,7 +50,7 @@ proxy routes to port 3000. Run one replica because the entrypoint migrates.
 
 Set `EMBEDDED_DB=true` to run PostgreSQL inside the application container. The
 entrypoint initialises the cluster, creates the roles, migrates, applies RLS,
-optionally seeds, then starts the API. Use one replica and persistent storage.
+then starts the API. Use one replica and persistent storage.
 This mode is for small firms; it is not highly available.
 
 ## Production checklist
@@ -67,7 +58,7 @@ This mode is for small firms; it is not highly available.
 - HTTPS certificate and `APP_URL` set to the public URL.
 - `NODE_ENV=production`, strong `SESSION_SECRET`, `PLATFORM_ADMIN_PASSWORD`,
   TOTP enrolled on the platform console.
-- `SEED_DEMO=false`; demo accounts removed.
+- `ONBOARDING_TOKEN` set if firm self-registration is not public.
 - Encrypted off-site backups with a tested restore.
 - `VIRUS_SCAN_CMD` configured or uploads explicitly accepted as unscanned.
 - GST, trust, court and limitation rules reviewed and signed off by qualified

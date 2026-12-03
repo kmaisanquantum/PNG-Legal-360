@@ -1,7 +1,7 @@
 # Full stack for Coolify (or local Docker): API + PostgreSQL.
 # Set these in the Coolify UI (Environment Variables) or a local .env:
 #   POSTGRES_PASSWORD, APP_DB_PASSWORD, ADMIN_TOKEN
-# Optional: POSTGRES_USER, POSTGRES_DB, APP_DB_USER, SEED_DEMO, LOG_LEVEL
+# Optional: POSTGRES_USER, POSTGRES_DB, APP_DB_USER, LOG_LEVEL
 
 services:
   db:
@@ -10,7 +10,7 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-migrator}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB:-deepslegal}
+      POSTGRES_DB: ${POSTGRES_DB:-pnglegal360}
     volumes:
       - db-data:/var/lib/postgresql/data
       - db-backups:/backups
@@ -34,15 +34,14 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
-      DATABASE_URL: postgresql://${APP_DB_USER:-app_user}:${APP_DB_PASSWORD:?set APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-deepslegal}?schema=public
-      MIGRATE_DATABASE_URL: postgresql://${POSTGRES_USER:-migrator}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-deepslegal}?schema=public
+      DATABASE_URL: postgresql://${APP_DB_USER:-app_user}:${APP_DB_PASSWORD:?set APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-pnglegal360}?schema=public
+      MIGRATE_DATABASE_URL: postgresql://${POSTGRES_USER:-migrator}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-pnglegal360}?schema=public
       APP_DB_USER: ${APP_DB_USER:-app_user}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
       SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?set ADMIN_TOKEN}
-      PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:-kmaisan@dspng.tech}
+      PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:-kmaisan@pnglegal360.pg}
       PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:-}
-      SEED_DEMO: ${SEED_DEMO:-true}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     expose:
       - "3000"

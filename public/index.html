@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>DeepsLegal360 · Practice Management</title>
+    <title>PNGLegal360 · Practice Management</title>
     <meta name="description" content="Multi-tenant legal practice management and billing for Papua New Guinea law firms." />
     <meta name="theme-color" content="#0f2740" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -14,25 +14,25 @@
 
     <section id="auth" class="auth hidden">
       <div class="auth-card">
-        <div class="brand-large">DL</div>
-        <h1>DeepsLegal<span>360</span></h1>
+        <div class="brand-large">P360</div>
+        <h1>PNGLegal<span>360</span></h1>
         <p class="lede">Practice management, billing and trust accounting for Papua New Guinea law firms.</p>
         <form id="login-form" class="stack">
           <label>Email<input name="email" type="email" autocomplete="username" required /></label>
           <label>Password<input name="password" type="password" autocomplete="current-password" required /></label>
-          <label>Firm slug <small>(only if you belong to more than one firm)</small><input name="tenantSlug" placeholder="kumul-legal" /></label>
+          <label>Firm slug <small>(only if you belong to more than one firm)</small><input name="tenantSlug" placeholder="your-firm" /></label>
           <label>MFA code <small>(if enabled)</small><input name="totp" inputmode="numeric" maxlength="8" /></label>
           <button class="primary" type="submit">Sign in</button>
           <p id="login-error" class="error"></p>
         </form>
         <div class="auth-links">
           <button id="show-onboard" class="link">Register a new firm</button>
-          <a href="/platform.html" class="link">Deeps Systems platform console</a>
+          <a href="/platform.html" class="link">PNGLegal360 platform console</a>
         </div>
         <form id="onboard-form" class="stack hidden">
           <h2>Start a trial</h2>
           <label>Firm name<input name="firmName" required maxlength="200" /></label>
-          <label>Firm slug<input name="slug" required pattern="[a-z0-9-]+" placeholder="kumul-legal" /></label>
+          <label>Firm slug<input name="slug" required pattern="[a-z0-9-]+" placeholder="your-firm" /></label>
           <label>Your name<input name="adminName" required /></label>
           <label>Your email<input name="adminEmail" type="email" required /></label>
           <label>Password<input name="password" type="password" minlength="12" required /></label>
@@ -48,8 +48,8 @@
     <div id="app" class="shell hidden">
       <aside class="sidebar" id="sidebar">
         <div class="brand">
-          <div class="mark small">DL</div>
-          <div><strong>DeepsLegal<span>360</span></strong><small id="firm-name">Firm</small></div>
+          <div class="mark small">P360</div>
+          <div><strong>PNGLegal<span>360</span></strong><small id="firm-name">Firm</small></div>
         </div>
         <nav id="nav" class="nav"></nav>
         <div class="sidebar-foot">

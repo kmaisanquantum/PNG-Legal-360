@@ -61,7 +61,7 @@ async function render() {
   if (hash === "impersonation") return renderImpersonation();
   const a = state.analytics;
   $("platform-view").innerHTML = `
-    ${page("Platform overview", "Tenants, subscriptions and usage across DeepsLegal360")}
+    ${page("Platform overview", "Tenants, subscriptions and usage across PNGLegal360")}
     <div class="grid four">
       <div class="card"><div class="muted">Tenants</div><div class="kpi">${a.tenants.total}</div><small>${a.tenants.active} active · ${a.tenants.suspended} suspended</small></div>
       <div class="card"><div class="muted">MRR</div><div class="kpi">${money(a.subscriptions.mrrToea)}</div><small>${a.subscriptions.active} active plans</small></div>

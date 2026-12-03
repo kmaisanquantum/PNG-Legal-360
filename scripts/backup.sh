@@ -7,7 +7,7 @@ RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 STORAGE_DIR="${STORAGE_DIR:-./storage}"
 URL="${MIGRATE_DATABASE_URL%%\?*}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-FILE="$OUT_DIR/deepslegal-$STAMP.dump"
+FILE="$OUT_DIR/pnglegal360-$STAMP.dump"
 
 mkdir -p "$OUT_DIR"
 
@@ -50,4 +50,4 @@ if [ "${BACKUP_INCLUDE_FILES:-false}" = "true" ] && [ -d "$STORAGE_DIR" ]; then
 fi
 
 # Retention: remove archives older than the configured number of days.
-find "$OUT_DIR" -type f \( -name 'deepslegal-*' -o -name 'storage-*' \) -mtime "+$RETENTION_DAYS" -print -delete || true
+find "$OUT_DIR" -type f \( -name 'pnglegal360-*' -o -name 'storage-*' \) -mtime "+$RETENTION_DAYS" -print -delete || true

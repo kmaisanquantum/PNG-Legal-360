@@ -1,4 +1,4 @@
-# DeepsLegal360 user guide
+# PNGLegal360 user guide
 
 This guide is for firm staff and clients. It describes the screens and the
 rules the application enforces. It is not legal, tax or trust-accounting
@@ -118,7 +118,7 @@ the receipt or the configured gateway confirms it.
 
 ## Platform administrator
 
-The platform console at `/platform.html` is for Deeps Systems staff, not firm
+The platform console at `/platform.html` is for PNGLegal360 staff, not firm
 users.
 
 - Sign in with the platform email and password. The first sign-in prompts for

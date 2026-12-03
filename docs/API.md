@@ -1,4 +1,4 @@
-# DeepsLegal360 API
+# PNGLegal360 API
 
 Base URL: `https://<your-host>`. All routes return JSON unless noted.
 
@@ -10,7 +10,7 @@ Base URL: `https://<your-host>`. All routes return JSON unless noted.
 POST /api/auth/login
 Content-Type: application/json
 
-{"email":"meri.kila@kumullegal.pg","password":"…","tenantSlug":"kumul-legal","totp":"123456"}
+{"email":"admin@yourfirm.pg","password":"…","tenantSlug":"your-firm","totp":"123456"}
 ```
 
 `tenantSlug` and `totp` are optional. A successful login returns a bearer token
@@ -20,7 +20,7 @@ and sets an HttpOnly session cookie:
 {
   "token": "…",
   "user": {"id":"…","email":"…","name":"…","mfaEnabled":false},
-  "tenant": {"id":"…","name":"Kumul Legal Partners","slug":"kumul-legal"},
+  "tenant": {"id":"…","name":"Your Firm","slug":"your-firm"},
   "role": "ADMIN",
   "memberships": [{"tenantId":"…","role":"ADMIN","tenantName":"…","slug":"…"}]
 }
@@ -381,8 +381,9 @@ applicable. PDF output is generated locally without an external service.
 Every AI output is labelled **"Draft for review by a qualified legal
 professional"**, cites document IDs from the same matter, is audit-logged, and
 cannot be saved without an authorised user accepting it. Retrieval is scoped by
-tenant and matter permissions. Providers: `mock` (default, no network) and
-`openai` (OpenAI-compatible). AI can be disabled per tenant.
+tenant and matter permissions. Providers: `openai` (OpenAI-compatible) and
+`test` (test-only). With no provider configured, AI requests return 503. AI can
+also be disabled per tenant.
 
 ## Integrations
 

@@ -80,11 +80,11 @@ describe("document repositories and versions", () => {
       "POST",
       `/api/document-templates/${template.json().template.id}/generate`,
       s.firm.token,
-      { matterId: s.matterId, visibility: "CLIENT", values: { "firm.name": "Deeps Legal PNG" } }
+      { matterId: s.matterId, visibility: "CLIENT", values: { "firm.name": "PNGLegal360" } }
     );
     expect(generated.statusCode).toBe(201);
     expect(generated.json().document.contentText).toContain("Document matter");
-    expect(generated.json().document.contentText).toContain("Deeps Legal PNG");
+    expect(generated.json().document.contentText).toContain("PNGLegal360");
     expect(generated.json().missingFields).toContain("unresolved.field");
   });
 

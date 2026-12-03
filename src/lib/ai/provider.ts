@@ -34,9 +34,9 @@ function citationBlock(sources: AiSource[]): string {
   return sources.map((s) => `- [${s.type}:${s.name}] ${s.excerpt.slice(0, 400)}`).join("\n");
 }
 
-/** Deterministic offline provider. It cites only retrieved matter sources. */
-class MockProvider implements AiProvider {
-  name = "mock";
+/** Deterministic test-only provider. It cites only retrieved matter sources. */
+class TestProvider implements AiProvider {
+  name = "test";
 
   async complete(request: AiRequest): Promise<AiResult> {
     const citations = citationBlock(request.sources);
@@ -65,8 +65,8 @@ class MockProvider implements AiProvider {
     }
     return {
       output: `${AI_DRAFT_LABEL}.\n\n${body}`,
-      model: "mock-legal-1",
-      provider: "mock",
+      model: "test-legal-1",
+      provider: "test",
     };
   }
 }
@@ -115,5 +115,6 @@ class OpenAiProvider implements AiProvider {
 
 export function getAiProvider(): AiProvider {
   if (config.ai.provider === "openai") return new OpenAiProvider();
-  return new MockProvider();
+  if (config.nodeEnv === "test" && config.ai.provider === "test") return new TestProvider();
+  throw new HttpError(503, "AI provider is not configured");
 }
