@@ -151,6 +151,43 @@ describe("plan limits and trials", () => {
 });
 
 describe("platform console", () => {
+  it("signs in the configured platform account with an HttpOnly cookie", async () => {
+    const previousEmail = config.platformAdminEmail;
+    const previousPassword = config.platformAdminPassword;
+    config.platformAdminEmail = "kmaisan@dspng.tech";
+    config.platformAdminPassword = "platform-test-password";
+    try {
+      const invalid = await app.inject({
+        method: "POST",
+        url: "/api/platform/auth/login",
+        payload: { email: config.platformAdminEmail, password: "wrong-password" },
+      });
+      expect(invalid.statusCode).toBe(401);
+
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/platform/auth/login",
+        payload: { email: config.platformAdminEmail, password: config.platformAdminPassword },
+      });
+      expect(login.statusCode).toBe(200);
+      const setCookie = login.headers["set-cookie"];
+      const cookieHeader = (Array.isArray(setCookie) ? setCookie[0] : setCookie)?.split(";")[0];
+      expect(cookieHeader).toContain("dl360_platform_session=");
+      expect(setCookie).toContain("HttpOnly");
+
+      const me = await app.inject({
+        method: "GET",
+        url: "/api/platform/auth/me",
+        headers: { cookie: cookieHeader },
+      });
+      expect(me.statusCode).toBe(200);
+      expect(me.json().user.email).toBe(config.platformAdminEmail);
+    } finally {
+      config.platformAdminEmail = previousEmail;
+      config.platformAdminPassword = previousPassword;
+    }
+  });
+
   it("suspends and reactivates a tenant", async () => {
     const firm = await createFirm("ADMIN");
     const suspended = await app.inject({

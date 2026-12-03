@@ -1,5 +1,3 @@
-const TOKEN_KEY = "dl360.platformToken";
-let token = sessionStorage.getItem(TOKEN_KEY) || "";
 let state = { analytics: null, tenants: [], tickets: [], sessions: [] };
 
 const $ = (id) => document.getElementById(id);
@@ -19,9 +17,9 @@ function toast(message, bad = false) {
 }
 
 async function api(path, options = {}) {
-  const headers = { ...(options.headers || {}), "x-platform-token": token };
+  const headers = { ...(options.headers || {}) };
   if (options.body) headers["Content-Type"] = "application/json";
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(path, { ...options, headers, credentials: "same-origin" });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
   return data;
@@ -177,35 +175,46 @@ async function renderImpersonation() {
 }
 
 async function boot() {
-  if (!token) return;
   try {
+    await api("/api/platform/auth/me");
     $("platform-auth").classList.add("hidden");
     $("platform-app").classList.remove("hidden");
     await load();
     render();
   } catch (error) {
-    $("platform-error").textContent = error.message;
     $("platform-app").classList.add("hidden");
     $("platform-auth").classList.remove("hidden");
+    if (!String(error.message).includes("authentication") && !String(error.message).includes("Unauthorized")) {
+      $("platform-error").textContent = error.message;
+    }
   }
 }
 
 $("platform-login").onsubmit = async (event) => {
   event.preventDefault();
-  token = event.target.token.value.trim();
+  const form = event.target;
+  const credentials = Object.fromEntries(new FormData(form).entries());
   try {
+    const login = await fetch("/api/platform/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(credentials),
+    });
+    const data = await login.json().catch(() => null);
+    if (!login.ok) throw new Error((data && data.error) || `Request failed (${login.status})`);
     await load();
-    sessionStorage.setItem(TOKEN_KEY, token);
     $("platform-auth").classList.add("hidden");
     $("platform-app").classList.remove("hidden");
+    $("platform-error").textContent = "";
+    form.reset();
     render();
   } catch (error) {
     $("platform-error").textContent = error.message;
   }
 };
-$("platform-logout").onclick = () => {
-  sessionStorage.removeItem(TOKEN_KEY);
-  token = "";
+$("platform-logout").onclick = async () => {
+  await api("/api/platform/auth/logout", { method: "POST" }).catch(() => undefined);
   $("platform-app").classList.add("hidden");
   $("platform-auth").classList.remove("hidden");
 };

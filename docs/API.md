@@ -37,7 +37,9 @@ Sessions expire after `SESSION_TTL_HOURS` (default 12).
 
 ### Platform console
 
-`/api/platform/*` requires:
+The browser console at `/platform.html` signs in with
+`PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD`, then uses a short-lived
+HttpOnly session cookie. Direct API clients can continue to use:
 
 ```http
 X-Platform-Token: <PLATFORM_ADMIN_TOKEN or ADMIN_TOKEN>

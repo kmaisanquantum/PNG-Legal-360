@@ -150,8 +150,10 @@ See [.env.example](.env.example). Required:
 | `DATABASE_URL` | `app_user` connection string used by the API |
 | `MIGRATE_DATABASE_URL` | schema-owner connection used by migrations |
 | `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` | Compose role passwords |
-| `ADMIN_TOKEN` | bootstrap/platform credential; generate with `openssl rand -hex 32` |
+| `ADMIN_TOKEN` | bootstrap and legacy platform API credential |
 | `SESSION_SECRET` | session cookie signing key, 32+ random characters |
+| `PLATFORM_ADMIN_EMAIL` | platform console login; defaults to `kmaisan@dspng.tech` |
+| `PLATFORM_ADMIN_PASSWORD` | platform console password; set as a Coolify secret |
 
 Optional: `PLATFORM_ADMIN_TOKEN`, `PORT`, `LOG_LEVEL`, `APP_URL`,
 `TRUSTED_ORIGINS`, `STORAGE_DIR`, `UPLOAD_MAX_BYTES`,

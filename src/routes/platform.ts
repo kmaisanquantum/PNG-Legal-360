@@ -1,21 +1,27 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { config } from "../lib/config";
 import { prisma, withLookup, withTenant } from "../lib/tenant-db";
-import { createSession, hashPassword, requireAuth, requirePlatform } from "../lib/auth";
+import {
+  createPlatformSession,
+  createSession,
+  hashPassword,
+  PLATFORM_SESSION_COOKIE,
+  requireAuth,
+  requirePlatform,
+} from "../lib/auth";
 import { badRequest, forbidden, notFound, unauthorized } from "../lib/errors";
-import { parse, zUuid } from "../lib/validation";
-import { randomToken } from "../lib/crypto";
+import { parse, zEmail, zUuid } from "../lib/validation";
+import { randomToken, safeEqual, sha256 } from "../lib/crypto";
 import { audit } from "./helpers";
 import { ensureDefaultPlans } from "../services/subscription";
 
-const PLATFORM_ADMIN_EMAIL = "platform-admin@deeps.systems";
-
 async function platformAdminId(): Promise<string> {
-  let user = await prisma.user.findUnique({ where: { email: PLATFORM_ADMIN_EMAIL } });
+  let user = await prisma.user.findUnique({ where: { email: config.platformAdminEmail } });
   if (!user) {
     user = await prisma.user.create({
       data: {
-        email: PLATFORM_ADMIN_EMAIL,
+        email: config.platformAdminEmail,
         name: "Deeps Systems Platform Admin",
         passwordHash: await hashPassword(randomToken(32)),
         status: "ACTIVE",
@@ -58,6 +64,43 @@ async function platformAudit(
 }
 
 export async function registerPlatformRoutes(app: FastifyInstance) {
+  app.post(
+    "/api/platform/auth/login",
+    { config: { rateLimit: { max: 5, timeWindow: "15 minutes" } } },
+    async (request, reply) => {
+      if (!config.platformAdminPassword) {
+        return reply.code(503).send({ error: "Platform email/password login is not configured" });
+      }
+      const body = parse(
+        z.object({ email: zEmail, password: z.string().min(1).max(200) }),
+        request.body
+      );
+      const emailMatches = body.email.toLowerCase() === config.platformAdminEmail.toLowerCase();
+      const passwordMatches = safeEqual(sha256(body.password), sha256(config.platformAdminPassword));
+      if (!emailMatches || !passwordMatches) throw unauthorized("Invalid email or password");
+
+      const token = createPlatformSession(config.platformAdminEmail);
+      reply.setCookie(PLATFORM_SESSION_COOKIE, token, {
+        httpOnly: true,
+        secure: config.isProduction,
+        sameSite: "strict",
+        path: "/api/platform",
+        maxAge: 8 * 60 * 60,
+      });
+      return { user: { email: config.platformAdminEmail } };
+    }
+  );
+
+  app.get("/api/platform/auth/me", async (request) => {
+    requirePlatform(request);
+    return { user: { email: config.platformAdminEmail } };
+  });
+
+  app.post("/api/platform/auth/logout", async (_request, reply) => {
+    reply.clearCookie(PLATFORM_SESSION_COOKIE, { path: "/api/platform" });
+    return { ok: true };
+  });
+
   app.get("/api/platform/tenants", async (request) => {
     requirePlatform(request);
     const tenants = await prisma.tenant.findMany({ orderBy: { createdAt: "desc" } });

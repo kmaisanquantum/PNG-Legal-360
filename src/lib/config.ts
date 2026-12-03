@@ -26,9 +26,11 @@ export const config = {
   databaseUrl: required("DATABASE_URL"),
   logLevel: process.env.LOG_LEVEL ?? "info",
 
-  // Bootstrap / platform console credential. Tenant users never use this.
+  // Legacy direct-API credentials; the browser console uses a separate login.
   adminToken: optional("ADMIN_TOKEN", "dev-platform-token"),
   platformToken: optional("PLATFORM_ADMIN_TOKEN", optional("ADMIN_TOKEN", "dev-platform-token")),
+  platformAdminEmail: optional("PLATFORM_ADMIN_EMAIL", "kmaisan@dspng.tech"),
+  platformAdminPassword: optional("PLATFORM_ADMIN_PASSWORD"),
 
   sessionSecret: optional("SESSION_SECRET", "dev-only-session-secret-change-me-32-chars"),
   sessionTtlHours: Number(process.env.SESSION_TTL_HOURS ?? 12),
