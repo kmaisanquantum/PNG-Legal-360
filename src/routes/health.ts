@@ -1,5 +1,16 @@
 import type { FastifyInstance } from "fastify";
-import { prisma } from "../lib/tenant-db";
+import { Prisma, prisma } from "../lib/tenant-db";
+
+function databaseErrorCode(error: unknown): string {
+  if (error instanceof Prisma.PrismaClientInitializationError) {
+    if (error.errorCode) return error.errorCode;
+    if (/can't reach database server|econnrefused/i.test(error.message)) return "P1001";
+    if (/authentication failed/i.test(error.message)) return "P1000";
+    return "INIT";
+  }
+  if (error instanceof Prisma.PrismaClientKnownRequestError) return error.code;
+  return "UNKNOWN";
+}
 
 export async function registerHealthRoutes(app: FastifyInstance) {
   app.get(
@@ -15,7 +26,11 @@ export async function registerHealthRoutes(app: FastifyInstance) {
           },
           503: {
             type: "object",
-            properties: { status: { type: "string" }, db: { type: "string" } },
+            properties: {
+              status: { type: "string" },
+              db: { type: "string" },
+              code: { type: "string" },
+            },
           },
         },
       },
@@ -27,7 +42,9 @@ export async function registerHealthRoutes(app: FastifyInstance) {
         return { status: "ok", db: "ok", tenants: Number(count) };
       } catch (error) {
         request.log.error({ err: error instanceof Error ? error.message : String(error) }, "health check failed");
-        return reply.code(503).send({ status: "degraded", db: "unreachable" });
+        return reply
+          .code(503)
+          .send({ status: "degraded", db: "unreachable", code: databaseErrorCode(error) });
       }
     }
   );
