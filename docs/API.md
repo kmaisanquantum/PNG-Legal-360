@@ -47,6 +47,10 @@ accepted instead. Direct API clients can continue to use:
 X-Platform-Token: <PLATFORM_ADMIN_TOKEN or ADMIN_TOKEN>
 ```
 
+The console login allows 10 attempts per IP per 15 minutes. A blocked request
+returns `429` with `retryAfter` (seconds) and a message such as
+`Too many requests. Try again in 15 minutes.`
+
 ### Public API keys
 
 `/api/v1/*` accepts scoped API keys created in Firm settings:

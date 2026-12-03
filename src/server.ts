@@ -125,7 +125,19 @@ export function buildServer() {
       return reply.code(400).send({ error: "Invalid request", details: error.validation });
     }
     if (error.statusCode === 429) {
-      return reply.code(429).send({ error: "Too many requests" });
+      const reset = Number(reply.getHeader("retry-after") ?? reply.getHeader("x-ratelimit-reset"));
+      if (Number.isFinite(reset) && reset > 0) {
+        const minutes = Math.ceil(reset / 60);
+        const wait =
+          reset >= 60
+            ? `${minutes} minute${minutes === 1 ? "" : "s"}`
+            : `${Math.ceil(reset)} seconds`;
+        return reply.code(429).send({
+          error: `Too many requests. Try again in ${wait}.`,
+          retryAfter: Math.ceil(reset),
+        });
+      }
+      return reply.code(429).send({ error: "Too many requests. Try again later." });
     }
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       request.log.error(
