@@ -222,6 +222,6 @@ export function isLocked(user: { lockedUntil: Date | null }): boolean {
 
 export function assertTenantActive(auth: AuthContext): void {
   if (auth.tenant.status !== "ACTIVE") {
-    throw forbidden("This firm account is suspended. Contact Deeps Systems support.");
+    throw forbidden("This firm account is suspended. Contact PNGLegal360 support.");
   }
 }

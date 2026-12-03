@@ -1,4 +1,4 @@
-# AGENTS.md — DeepsLegal360
+# AGENTS.md — PNGLegal360
 
 Multi-tenant legal practice management, billing and trust accounting for Papua
 New Guinea law firms. TypeScript + Fastify + Prisma + PostgreSQL. Vanilla
@@ -14,8 +14,7 @@ HTML/CSS/JS frontend. Deployed with Docker Compose on Coolify.
 | `npm start` | Runs `scripts/start.sh`; with `EMBEDDED_DB=true` it delegates to the entrypoint so PostgreSQL, roles and migrations start first |
 | `npm test` | Vitest; **requires a live PostgreSQL** and `DATABASE_URL` for `app_user` |
 | `npm run db:generate` | Regenerate Prisma client |
-| `npm run db:setup` | Idempotent: create roles, migrate, apply RLS, seed |
-| `npm run db:seed` | Seed the PNG demo firm (idempotent) |
+| `npm run db:setup` | Idempotent: create roles, migrate, apply RLS; inserts no tenant data |
 | `npm run db:migrate` | `prisma migrate dev` (development only) |
 | `npm run db:rls` | Apply every `prisma/sql/*.sql` file (strips `?schema=public`) |
 | `sh scripts/backup.sh` | Custom-format `pg_dump` + checksum + retention |
@@ -43,9 +42,8 @@ publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
 - `prisma/schema.prisma` — full data model.
 - `prisma/sql/001_rls.sql` — base grants, RLS, append-only audit trigger.
 - `prisma/sql/002_rls_all.sql` — RLS for later tenant tables.
-- `prisma/seed.mjs` — PNG demo firm and relative dates.
 - `scripts/init-db.sh` / `scripts/entrypoint.sh` — role bootstrap, migrations,
-  RLS, optional seed, then exec the server.
+  RLS, then exec the server.
 - `public/` — dashboard, client portal, platform console, PWA; no bundler.
 - `tests/` — Vitest integration tests against a real database.
 
@@ -130,7 +128,7 @@ Tests hit a real database and assert RLS behaviour. They need `DATABASE_URL` for
 `app_user` and create their own tenants/users. Run after `db:setup`:
 
 ```bash
-DATABASE_URL="postgresql://app_user:<pw>@localhost:5432/deepslegal" npm test
+DATABASE_URL="postgresql://app_user:<pw>@localhost:5432/pnglegal360" npm test
 ```
 
 Current baseline: 13 files, 81 tests. Add tests for every permission, tenant
@@ -138,7 +136,7 @@ isolation, ethical-wall, closure, timer and money/trust calculation change.
 
 ## Docs
 
-- `README.md` — overview, quick start, demo accounts.
+- `README.md` — overview, quick start, first-firm onboarding.
 - `docs/API.md` — endpoint reference.
 - `docs/BACKUP.md` — backup, restore and disaster recovery.
 - `docs/KNOWN_LIMITATIONS.md` — verified versus unverified.

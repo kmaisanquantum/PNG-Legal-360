@@ -1,8 +1,8 @@
 {
-  "name": "deepslegal360",
+  "name": "pnglegal360",
   "version": "0.1.0",
   "private": true,
-  "description": "DeepsLegal360 by Deeps Systems, Papua New Guinea",
+  "description": "Legal practice management for Papua New Guinea law firms",
   "engines": {
     "node": ">=22"
   },
@@ -16,7 +16,6 @@
     "db:deploy": "prisma migrate deploy",
     "db:rls": "for f in prisma/sql/*.sql; do psql \"${MIGRATE_DATABASE_URL%%\\?*}\" -v ON_ERROR_STOP=1 -v app_user=\"${APP_DB_USER:-app_user}\" -f \"$f\" || exit 1; done",
     "db:init": "sh scripts/init-db.sh",
-    "db:seed": "node prisma/seed.mjs",
     "test": "vitest run",
     "db:setup": "sh scripts/init-db.sh"
   },

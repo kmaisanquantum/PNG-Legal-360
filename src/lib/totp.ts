@@ -67,7 +67,7 @@ export function verifyTotp(secret: string, token: string, window = 1): boolean {
   return false;
 }
 
-export function otpauthUrl(secret: string, account: string, issuer = "DeepsLegal360"): string {
+export function otpauthUrl(secret: string, account: string, issuer = "PNGLegal360"): string {
   const label = encodeURIComponent(`${issuer}:${account}`);
   const params = new URLSearchParams({
     secret,

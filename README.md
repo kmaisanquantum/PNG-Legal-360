@@ -1,7 +1,7 @@
-# DeepsLegal360
+# PNGLegal360
 
 Multi-tenant legal practice management, billing and trust accounting for Papua
-New Guinea law firms. Built by Deeps Systems.
+New Guinea law firms.
 
 - **Stack:** TypeScript, Fastify 5, Prisma 5, PostgreSQL 16, vanilla HTML/CSS/JS.
 - **Isolation:** PostgreSQL row-level security on every tenant table, with a
@@ -24,22 +24,13 @@ Requirements: Node 22+, PostgreSQL 16, `psql`, `openssl`.
 cp .env.example .env
 # Set POSTGRES_PASSWORD, APP_DB_PASSWORD, ADMIN_TOKEN, SESSION_SECRET
 npm install
-npm run db:setup       # create app_user, migrate, apply RLS, seed demo
+npm run db:setup       # create app_user, migrate, apply RLS
 npm run dev            # http://localhost:3000
 ```
 
-Demo accounts created by the seed (`DemoPass1234!`):
-
-| Role | Email |
-| --- | --- |
-| ADMIN | `meri.kila@kumullegal.pg` |
-| PARTNER | `joseph.kaupa@kumullegal.pg` |
-| LAWYER | `jacob.wani@kumullegal.pg` |
-| PARALEGAL | `grace.aihi@kumullegal.pg` |
-| FINANCE | `lina.tovirika@kumullegal.pg` |
-| CLIENT portal | `rebecca.kora@pngcoffee.pg` |
-
-Firm slug: `kumul-legal`. Change or remove these accounts before production.
+The database starts empty. Open the app and choose **Register a new firm**, or
+`POST /api/onboarding`, to create the first tenant and its ADMIN user. Set
+`ONBOARDING_TOKEN` to require an `X-Onboarding-Token` header on that endpoint.
 
 ### Docker Compose
 
@@ -69,7 +60,6 @@ prisma/schema.prisma    full data model
 prisma/migrations/      ordered SQL migrations
 prisma/sql/001_rls.sql  base RLS, grants, append-only audit trigger
 prisma/sql/002_rls_all.sql  RLS for all later tenant tables
-prisma/seed.mjs         PNG demo firm, users, clients, matters, bills, trust
 tests/                  Vitest integration tests against a real PostgreSQL
 scripts/                init-db.sh, entrypoint.sh, backup/restore helpers
 ```
@@ -166,13 +156,13 @@ See [.env.example](.env.example). Required:
 | `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` | Compose role passwords |
 | `ADMIN_TOKEN` | bootstrap and legacy platform API credential |
 | `SESSION_SECRET` | session cookie signing key, 32+ random characters |
-| `PLATFORM_ADMIN_EMAIL` | platform console login; defaults to `kmaisan@dspng.tech` |
+| `PLATFORM_ADMIN_EMAIL` | platform console login; defaults to `kmaisan@pnglegal360.pg` |
 | `PLATFORM_ADMIN_PASSWORD` | optional platform console password; if unset, the platform admin account password or `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` is accepted |
 
 Optional: `PLATFORM_ADMIN_TOKEN`, `PORT`, `LOG_LEVEL`, `APP_URL`,
 `TRUSTED_ORIGINS`, `STORAGE_DIR`, `UPLOAD_MAX_BYTES`,
 `SIGNED_URL_TTL_SECONDS`, `SESSION_TTL_HOURS`, `VIRUS_SCAN_CMD`, `SMTP_*`,
-`AI_*`, `PAYMENT_*`, `ESIGNATURE_*`, `SEED_DEMO`, `TRIAL_DAYS`,
+`AI_*`, `PAYMENT_*`, `ESIGNATURE_*`, `ONBOARDING_TOKEN`, `TRIAL_DAYS`,
 `DEFAULT_GST_RATE_BPS`.
 
 Backups are encrypted when `BACKUP_GPG_RECIPIENT` or
@@ -197,5 +187,5 @@ Never commit a real `.env`. `.env.example` contains placeholders only.
 
 ## Licence and ownership
 
-Proprietary. © Deeps Systems, Papua New Guinea. This is an original
-implementation; it contains no Kumulsoft code, branding or UI.
+Proprietary. © PNGLegal360, Papua New Guinea. This is an original
+implementation.

@@ -18,7 +18,7 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: deepslegal
+          POSTGRES_DB: pnglegal360
         ports:
           - 5432:5432
         options: >-
@@ -27,17 +27,15 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      MIGRATE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/deepslegal?schema=public
-      DATABASE_URL: postgresql://app_user:app_password@localhost:5432/deepslegal?schema=public
+      MIGRATE_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pnglegal360?schema=public
+      DATABASE_URL: postgresql://app_user:app_password@localhost:5432/pnglegal360?schema=public
       APP_DB_USER: app_user
       APP_DB_PASSWORD: app_password
       ADMIN_TOKEN: ci-platform-token
       PLATFORM_ADMIN_TOKEN: ci-platform-token
       SESSION_SECRET: ci-session-secret-32-characters-minimum
-      AI_PROVIDER: mock
       PAYMENT_WEBHOOK_SECRET: ci-payment-secret
       ESIGNATURE_WEBHOOK_SECRET: ci-esign-secret
-      SEED_DEMO: "false"
       NODE_ENV: test
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +48,7 @@ jobs:
         run: npm audit --audit-level=high
       - name: Create the non-owner application role
         run: |
-          PGPASSWORD=postgres psql -h localhost -U postgres -d deepslegal -v ON_ERROR_STOP=1 \
+          PGPASSWORD=postgres psql -h localhost -U postgres -d pnglegal360 -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE app_user LOGIN PASSWORD 'app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
       - name: Apply migrations as the schema owner
         run: DATABASE_URL="$MIGRATE_DATABASE_URL" npx prisma migrate deploy
@@ -73,7 +71,7 @@ jobs:
         with:
           context: .
           load: true
-          tags: deepslegal360:ci
+          tags: pnglegal360:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Smoke-test the image with embedded PostgreSQL
@@ -83,9 +81,8 @@ jobs:
             -e SESSION_SECRET=ci-session-secret-32-characters-minimum \
             -e PLATFORM_ADMIN_PASSWORD=ci-platform-password \
             -e ADMIN_TOKEN=ci-platform-token \
-            -e SEED_DEMO=false \
             -e APP_URL=http://127.0.0.1:3000 \
-            -p 3000:3000 deepslegal360:ci
+            -p 3000:3000 pnglegal360:ci
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:3000/api/health >/tmp/health.json; then
               cat /tmp/health.json

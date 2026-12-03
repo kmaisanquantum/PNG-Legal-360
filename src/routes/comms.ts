@@ -278,7 +278,7 @@ export async function registerCommsRoutes(app: FastifyInstance) {
     const lines = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
-      "PRODID:-//DeepsLegal360//Legal Diary//EN",
+      "PRODID:-//PNGLegal360//Legal Diary//EN",
       "CALSCALE:GREGORIAN",
       "METHOD:PUBLISH",
       `X-WR-CALNAME:${icalEscape(ctx.tenant.name)}`,
@@ -286,7 +286,7 @@ export async function registerCommsRoutes(app: FastifyInstance) {
     for (const entry of diary) {
       lines.push(
         "BEGIN:VEVENT",
-        `UID:diary-${entry.id}@deepslegal360`,
+        `UID:diary-${entry.id}@pnglegal360`,
         `DTSTAMP:${icalDate(now)}`,
         `DTSTART:${icalDate(entry.scheduledAt)}`,
         `DTEND:${icalDate(new Date(entry.scheduledAt.getTime() + 60 * 60 * 1000))}`,
@@ -299,7 +299,7 @@ export async function registerCommsRoutes(app: FastifyInstance) {
     for (const meeting of meetings) {
       lines.push(
         "BEGIN:VEVENT",
-        `UID:meeting-${meeting.id}@deepslegal360`,
+        `UID:meeting-${meeting.id}@pnglegal360`,
         `DTSTAMP:${icalDate(now)}`,
         `DTSTART:${icalDate(meeting.startsAt)}`,
         `DTEND:${icalDate(meeting.endsAt)}`,
@@ -311,7 +311,7 @@ export async function registerCommsRoutes(app: FastifyInstance) {
     }
     lines.push("END:VCALENDAR");
     reply.header("content-type", "text/calendar; charset=utf-8");
-    reply.header("content-disposition", 'attachment; filename="deepslegal360.ics"');
+    reply.header("content-disposition", 'attachment; filename="pnglegal360.ics"');
     return reply.send(lines.join("\r\n"));
   });
 

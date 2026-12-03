@@ -55,7 +55,7 @@ export function buildServer() {
   app.register(fastifySwagger, {
     openapi: {
       info: {
-        title: "DeepsLegal360 API",
+        title: "PNGLegal360 API",
         description:
           "Multi-tenant legal practice management and billing API for Papua New Guinea law firms. " +
           "Money is integer toea (PGK). GST, trust and court rules are tenant-configurable.",

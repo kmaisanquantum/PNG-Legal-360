@@ -29,7 +29,7 @@ export const config = {
   // Legacy direct-API credentials; the browser console uses a separate login.
   adminToken: optional("ADMIN_TOKEN", "dev-platform-token"),
   platformToken: optional("PLATFORM_ADMIN_TOKEN", optional("ADMIN_TOKEN", "dev-platform-token")),
-  platformAdminEmail: optional("PLATFORM_ADMIN_EMAIL", "kmaisan@dspng.tech"),
+  platformAdminEmail: optional("PLATFORM_ADMIN_EMAIL", "kmaisan@pnglegal360.pg"),
   platformAdminPassword: optional("PLATFORM_ADMIN_PASSWORD"),
 
   sessionSecret: optional("SESSION_SECRET", "dev-only-session-secret-change-me-32-chars"),
@@ -52,11 +52,11 @@ export const config = {
     secure: bool("SMTP_SECURE", false),
     user: optional("SMTP_USER"),
     pass: optional("SMTP_PASS"),
-    from: optional("SMTP_FROM", "no-reply@deepslegal.pg"),
+    from: optional("SMTP_FROM", "no-reply@pnglegal360.pg"),
   },
 
   ai: {
-    provider: optional("AI_PROVIDER", "mock"),
+    provider: optional("AI_PROVIDER"),
     apiKey: optional("AI_API_KEY"),
     baseUrl: optional("AI_BASE_URL", "https://api.openai.com/v1"),
     model: optional("AI_MODEL", "gpt-4o-mini"),
@@ -73,7 +73,6 @@ export const config = {
     webhookSecret: optional("ESIGNATURE_WEBHOOK_SECRET", "dev-esign-secret"),
   },
 
-  seedDemo: bool("SEED_DEMO", false),
 
   onboardingToken: optional("ONBOARDING_TOKEN"),
   trialDays: Number(process.env.TRIAL_DAYS ?? 14),

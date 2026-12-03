@@ -1,6 +1,6 @@
-# DeepsLegal360 administrator guide
+# PNGLegal360 administrator guide
 
-This guide is for firm ADMIN users and Deeps Systems platform operators.
+This guide is for firm ADMIN users and PNGLegal360 platform operators.
 
 > **Professional validation required.** Trust accounting, GST treatment, court
 > filing rules and limitation periods are configurable. They are not legal or
@@ -34,14 +34,14 @@ accounts. Use MFA for every ADMIN, PARTNER and FINANCE account.
 5. Set `APP_URL` to the public HTTPS URL and list any extra browser origins in
    `TRUSTED_ORIGINS`.
 6. Review **Firm settings → Audit** regularly. The audit log is append-only.
-7. Remove demo accounts and set `SEED_DEMO=false` before production.
+7. Set `ONBOARDING_TOKEN` if firm self-registration must be restricted.
+8. Run `npm audit` and rebuild the image after dependency updates.
 
 ### Platform console will not accept the password
 
 Set `PLATFORM_ADMIN_PASSWORD` in the host environment and restart. A random
 `ADMIN_TOKEN` is a machine credential, not a browser password. If the console
 shows a lockout, wait 15 minutes. Then enrol TOTP immediately after sign-in.
-8. Run `npm audit` and rebuild the image after dependency updates.
 
 ## Firm configuration
 
@@ -76,7 +76,7 @@ shows a lockout, wait 15 minutes. Then enrol TOTP immediately after sign-in.
 ## Backups and recovery
 
 ```bash
-export MIGRATE_DATABASE_URL='postgresql://migrator:…@host:5432/deepslegal'
+export MIGRATE_DATABASE_URL='postgresql://migrator:…@host:5432/pnglegal360'
 export BACKUP_GPG_PASSPHRASE_FILE=/secure/backup-passphrase
 export BACKUP_INCLUDE_FILES=true
 export BACKUP_DIR=/secure/backups
@@ -88,7 +88,7 @@ an encrypted `STORAGE_DIR` archive. Restore with:
 
 ```bash
 RESTORE_CONFIRM=yes BACKUP_GPG_PASSPHRASE_FILE=/secure/backup-passphrase \
-  sh scripts/restore.sh /secure/backups/deepslegal-….dump.gpg
+  sh scripts/restore.sh /secure/backups/pnglegal360-….dump.gpg
 ```
 
 Targets: RPO 24 hours or better, RTO 4 hours for a single-host deployment.
