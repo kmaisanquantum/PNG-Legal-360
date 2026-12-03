@@ -38,8 +38,14 @@ fi
 if [ "$EMBEDDED_DB" = "true" ]; then
   # Single-container mode: run PostgreSQL inside this container. Use a volume
   # mounted at $PGDATA_ROOT or data is lost on redeploy.
-  if [ -z "${ADMIN_TOKEN:-}" ]; then
-    echo "[entrypoint] ADMIN_TOKEN is required when EMBEDDED_DB=true" >&2
+  missing=""
+  for name in SESSION_SECRET ADMIN_TOKEN; do
+    eval "value=\${${name}:-}"
+    [ -n "$value" ] || missing="$missing $name"
+  done
+  if [ -n "$missing" ]; then
+    echo "[entrypoint] missing required environment variables:$missing" >&2
+    echo "[entrypoint] set them on the resource when EMBEDDED_DB=true (see DEPLOYMENT.md Option C)." >&2
     exit 1
   fi
   PGBIN="$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)"
@@ -85,7 +91,7 @@ if [ "$EMBEDDED_DB" = "true" ]; then
   export DATABASE_URL="postgresql://$APP_DB_USER:$APP_DB_PASSWORD@127.0.0.1:$DB_PORT/$DB_NAME?schema=public"
 else
   missing=""
-  for name in MIGRATE_DATABASE_URL DATABASE_URL APP_DB_PASSWORD ADMIN_TOKEN; do
+  for name in MIGRATE_DATABASE_URL DATABASE_URL APP_DB_PASSWORD SESSION_SECRET ADMIN_TOKEN; do
     eval "value=\${${name}:-}"
     [ -n "$value" ] || missing="$missing $name"
   done
