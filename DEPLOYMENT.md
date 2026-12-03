@@ -395,6 +395,7 @@ API a plain start command.
 | App restarts with `Missing required environment variable` | A required var is empty | Check all three secrets are set at runtime scope |
 | `password authentication failed for user "app_user"` | Role password out of sync | Restart the app; the entrypoint runs `ALTER ROLE` |
 | API returns 500 `permission denied for table` | RLS grants not applied | Redeploy; check `[init-db] applying row-level security` in logs |
+| `/api/health` returns `{"status":"degraded","db":"unreachable"}` or API returns 503 `DATABASE_UNAVAILABLE` | PostgreSQL is stopped, still starting, or `DATABASE_URL` points at the wrong host/port | Restart the database resource; for embedded mode restart the app with rolling updates off; confirm `DATABASE_URL` and check the database logs |
 | 401 on every API call | Session expired, or wrong platform token | Sign in again for tenant calls; use the exact `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` for `/api/platform/*` |
 | Certificate fails | DNS not pointing at the server, or port 80 blocked | Fix DNS/firewall, then retry HTTPS in Coolify |
 | `no space left on device` | Docker images and volumes | `docker system prune -af` and resize the disk |

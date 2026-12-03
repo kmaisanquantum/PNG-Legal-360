@@ -34,6 +34,20 @@ async function load() {
   ]);
   state = { analytics, tenants: tenants.tenants, tickets: tickets.tickets, sessions: sessions.sessions };
   $("platform-status").textContent = "Connected";
+  $("platform-status").classList.remove("bad");
+}
+
+function showLoadError(error) {
+  $("platform-status").textContent = "Database unavailable";
+  $("platform-status").classList.add("bad");
+  $("platform-view").innerHTML = `
+    ${page("Platform data unavailable", "Signed in, but the platform API could not load data")}
+    <div class="card">
+      <p class="error">${esc(error.message)}</p>
+      <p class="muted">The server is reachable and your session is valid. PostgreSQL is not responding, so tenant data cannot be loaded. Check the database service and <code>DATABASE_URL</code>, then reload this page.</p>
+    </div>
+  `;
+  toast("Database unavailable. Platform data could not be loaded.", true);
 }
 
 function page(title, subtitle) {
@@ -177,16 +191,21 @@ async function renderImpersonation() {
 async function boot() {
   try {
     await api("/api/platform/auth/me");
-    $("platform-auth").classList.add("hidden");
-    $("platform-app").classList.remove("hidden");
-    await load();
-    render();
   } catch (error) {
     $("platform-app").classList.add("hidden");
     $("platform-auth").classList.remove("hidden");
     if (!String(error.message).includes("authentication") && !String(error.message).includes("Unauthorized")) {
       $("platform-error").textContent = error.message;
     }
+    return;
+  }
+  $("platform-auth").classList.add("hidden");
+  $("platform-app").classList.remove("hidden");
+  try {
+    await load();
+    render();
+  } catch (error) {
+    showLoadError(error);
   }
 }
 
@@ -203,12 +222,16 @@ $("platform-login").onsubmit = async (event) => {
     });
     const data = await login.json().catch(() => null);
     if (!login.ok) throw new Error((data && data.error) || `Request failed (${login.status})`);
-    await load();
     $("platform-auth").classList.add("hidden");
     $("platform-app").classList.remove("hidden");
     $("platform-error").textContent = "";
     form.reset();
-    render();
+    try {
+      await load();
+      render();
+    } catch (error) {
+      showLoadError(error);
+    }
   } catch (error) {
     $("platform-error").textContent = error.message;
   }
