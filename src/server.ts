@@ -45,7 +45,12 @@ function isSameOrigin(
   origin: string,
   request: { protocol: string; headers: Record<string, string | string[] | undefined> },
 ): boolean {
-  const protocols = new Set([request.protocol, ...headerValues(request.headers["x-forwarded-proto"])]);
+  const protocols = new Set([
+    "http",
+    "https",
+    request.protocol,
+    ...headerValues(request.headers["x-forwarded-proto"]),
+  ]);
   const hosts = [
     ...headerValues(request.headers["x-forwarded-host"]),
     ...headerValues(request.headers.host),
@@ -53,6 +58,11 @@ function isSameOrigin(
   return hosts.some((host) =>
     [...protocols].some((protocol) => origin.toLowerCase() === `${protocol}://${host}`.toLowerCase()),
   );
+}
+
+function isBrowserSameOrigin(request: { headers: Record<string, string | string[] | undefined> }): boolean {
+  const site = request.headers["sec-fetch-site"];
+  return site === "same-origin" || site === "none";
 }
 
 export function buildServer() {
@@ -118,7 +128,7 @@ export function buildServer() {
       const origin = request.headers.origin;
       if (origin) {
         const allowed = new Set([config.appUrl, ...config.trustedOrigins]);
-        if (!allowed.has(origin) && !isSameOrigin(origin, request)) {
+        if (!allowed.has(origin) && !isSameOrigin(origin, request) && !isBrowserSameOrigin(request)) {
           return reply.code(403).send({ error: "Cross-origin request blocked", code: "CSRF_ORIGIN" });
         }
       }
