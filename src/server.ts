@@ -139,6 +139,15 @@ export function buildServer() {
       }
       return reply.code(429).send({ error: "Too many requests. Try again later." });
     }
+    if (error instanceof Prisma.PrismaClientInitializationError) {
+      request.log.error(
+        { prismaCode: error.errorCode, prismaMessage: error.message },
+        "database unavailable"
+      );
+      return reply
+        .code(503)
+        .send({ error: "Database unavailable", code: "DATABASE_UNAVAILABLE" });
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       request.log.error(
         { prismaCode: error.code, prismaMessage: error.message, prismaMeta: error.meta },

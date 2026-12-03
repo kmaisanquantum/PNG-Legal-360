@@ -75,7 +75,8 @@ Scopes: `matters:read`, `clients:read`, `invoices:read`, `documents:read`,
 | `NOT_FOUND` | 404 | Record absent or outside the tenant |
 | `BAD_REQUEST` | 400 | Validation failed |
 | `CONFLICT` | 409 | State transition or uniqueness conflict |
-| `RATE_LIMITED` | 429 | Too many requests |
+| `RATE_LIMITED` | 429 | Too many requests; the body includes `retryAfter` in seconds when known |
+| `DATABASE_UNAVAILABLE` | 503 | PostgreSQL is unreachable; the request did not run |
 | `INTERNAL` | 500 | Unexpected server error; details are logged, not returned |
 
 Lists accept `limit` and `offset` (default 50, maximum 200). CSV endpoints
