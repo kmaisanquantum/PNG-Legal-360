@@ -118,14 +118,17 @@ password manager:
 openssl rand -hex 32   # POSTGRES_PASSWORD
 openssl rand -hex 32   # APP_DB_PASSWORD  (must differ from the above)
 openssl rand -hex 32   # SESSION_SECRET
-openssl rand -hex 32   # ADMIN_TOKEN
+openssl rand -hex 32   # ADMIN_TOKEN (legacy API access)
+openssl rand -hex 32   # PLATFORM_ADMIN_PASSWORD
 openssl rand -hex 32   # PLATFORM_ADMIN_TOKEN (optional, separate)
 ```
 
-`SESSION_SECRET` signs session cookies. `ADMIN_TOKEN` is a bootstrap and
-platform-console credential only; tenant users sign in with email, password and
-optional TOTP. `PLATFORM_ADMIN_TOKEN`, when set, replaces `ADMIN_TOKEN` for
-`/api/platform/*`. Treat every value like a password.
+`SESSION_SECRET` signs session cookies. The browser platform console uses
+`PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD`; store the password as a
+Coolify secret and use a unique value. The default platform email is
+`kmaisan@dspng.tech`. `ADMIN_TOKEN` and optional `PLATFORM_ADMIN_TOKEN` remain
+available for direct platform API access. Tenant users sign in with email,
+password and optional TOTP. Treat every secret like a password.
 
 ## 6. Deploy the stack
 
@@ -148,7 +151,9 @@ This deploys the app and its database together with either one click.
    POSTGRES_PASSWORD = <the first secret>
    APP_DB_PASSWORD   = <the second secret>
    SESSION_SECRET    = <the third secret>
-   ADMIN_TOKEN       = <the fourth secret>
+   ADMIN_TOKEN       = <legacy API token>
+   PLATFORM_ADMIN_EMAIL = kmaisan@dspng.tech
+   PLATFORM_ADMIN_PASSWORD = <a strong, unique secret>
    SEED_DEMO         = true
    ```
 
@@ -203,6 +208,8 @@ separately.
    APP_DB_PASSWORD      = <APP_DB_PASSWORD>
    SESSION_SECRET       = <SESSION_SECRET>
    ADMIN_TOKEN          = <ADMIN_TOKEN>
+   PLATFORM_ADMIN_EMAIL = kmaisan@dspng.tech
+   PLATFORM_ADMIN_PASSWORD = <a strong, unique secret>
    SEED_DEMO            = true
    ```
 
@@ -230,7 +237,9 @@ for a small firm or an evaluation; use Option A for production.
    | Name | Value |
    | --- | --- |
    | `SESSION_SECRET` | `openssl rand -hex 32` (required) |
-   | `ADMIN_TOKEN` | `openssl rand -hex 32` (required for bootstrap/platform) |
+   | `ADMIN_TOKEN` | `openssl rand -hex 32` (required by bootstrap; legacy API access) |
+   | `PLATFORM_ADMIN_EMAIL` | `kmaisan@dspng.tech` |
+   | `PLATFORM_ADMIN_PASSWORD` | Strong, unique Coolify secret (required for console login) |
    | `EMBEDDED_DB` | `true` (required; `1` and `yes` are accepted too, case-insensitively) |
    | `SEED_DEMO` | `true` (optional) |
    | `APP_DB_PASSWORD` | optional; generated and stored on the volume if omitted |

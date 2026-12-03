@@ -3,7 +3,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Role, Tenant } from "@prisma/client";
 import { config } from "./config";
 import { prisma, withLookup, withTenant, withUser } from "./tenant-db";
-import { randomToken, safeEqual, sha256 } from "./crypto";
+import { randomToken, safeEqual, sha256, sign, verifySignature } from "./crypto";
 import { permissionsFor, type Permission } from "./permissions";
 import { forbidden, unauthorized } from "./errors";
 
@@ -21,6 +21,34 @@ export interface AuthContext {
 
 export const MAX_FAILED_LOGINS = 5;
 export const LOCK_MS = 15 * 60 * 1000;
+export const PLATFORM_SESSION_COOKIE = "dl360_platform_session";
+const PLATFORM_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+
+export function createPlatformSession(email: string): string {
+  const payload = Buffer.from(
+    JSON.stringify({ email, expiresAt: Date.now() + PLATFORM_SESSION_TTL_MS })
+  ).toString("base64url");
+  return `${payload}.${sign(payload)}`;
+}
+
+export function isPlatformSessionValid(token: string): boolean {
+  const [payload, signature, extra] = token.split(".");
+  if (!payload || !signature || extra || !verifySignature(payload, signature)) return false;
+  try {
+    const session = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+      email?: unknown;
+      expiresAt?: unknown;
+    };
+    return (
+      typeof session.email === "string" &&
+      session.email.toLowerCase() === config.platformAdminEmail.toLowerCase() &&
+      typeof session.expiresAt === "number" &&
+      session.expiresAt > Date.now()
+    );
+  } catch {
+    return false;
+  }
+}
 
 export async function hashPassword(password: string): Promise<string> {
   return argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2 });
@@ -162,9 +190,10 @@ export function requireAuth(request: FastifyRequest): AuthContext {
 
 export function requirePlatform(request: FastifyRequest): void {
   const header = request.headers["x-platform-token"];
-  if (typeof header !== "string" || !safeEqual(header, config.platformToken)) {
-    throw unauthorized("Platform token required");
-  }
+  if (typeof header === "string" && safeEqual(header, config.platformToken)) return;
+  const session = request.cookies?.[PLATFORM_SESSION_COOKIE];
+  if (session && isPlatformSessionValid(session)) return;
+  throw unauthorized("Platform authentication required");
 }
 
 export async function registerFailedLogin(userId: string): Promise<void> {
