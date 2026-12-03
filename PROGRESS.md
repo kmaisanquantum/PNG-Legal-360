@@ -285,6 +285,47 @@ against it:
 
 Exit code: `TEST_EXIT=0`. The scratch database was dropped afterwards.
 
+### Node 22 deployment check
+
+`@fastify/swagger-ui` pulls `content-disposition@3.1.0`, which declares
+`engines.node >=22`. The Dockerfile and CI now use Node 22, and `package.json`
+declares `engines.node >=22`.
+
+```
+$ node -v
+v22.22.0
+$ npm ci --no-audit --no-fund
+added 169 packages in 4s
+CI_EXIT=0
+$ npm run build
+BUILD_EXIT=0
+```
+
+Full suite on Node 22:
+
+```
+Test Files  12 passed (12)
+     Tests  67 passed (67)
+TEST_EXIT=0
+```
+
+### Docker image check
+
+Built the production image and ran it with embedded PostgreSQL:
+
+```
+$ docker build -t deepslegal360:test .
+DOCKER_BUILD_EXIT=0
+$ docker run -d --name dl360-test -p 13000:3000 \
+    -e EMBEDDED_DB=true -e SEED_DEMO=true ... deepslegal360:test
+$ docker ps --filter name=dl360-test --format '{{.Status}}'
+Up 20 seconds (healthy)
+$ curl http://127.0.0.1:13000/api/health
+{"status":"ok","db":"ok","tenants":1}
+$ curl -X POST .../api/auth/login ... -w '%{http_code}'
+login=200
+```
+
 ## Build (final)
 
 Command: `npm run build`
