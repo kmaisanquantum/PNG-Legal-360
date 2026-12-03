@@ -2,6 +2,8 @@ import { describe, it, expect, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import { buildServer } from "../src/server";
 import { config } from "../src/lib/config";
+import { hashPassword } from "../src/lib/auth";
+import { prisma } from "../src/lib/tenant-db";
 import { addUser, createFirm, inject } from "./helpers";
 
 const app = buildServer();
@@ -185,6 +187,70 @@ describe("platform console", () => {
     } finally {
       config.platformAdminEmail = previousEmail;
       config.platformAdminPassword = previousPassword;
+    }
+  });
+
+  it("accepts the platform token when no dedicated platform password is set", async () => {
+    const previousPassword = config.platformAdminPassword;
+    const previousToken = process.env.PLATFORM_ADMIN_TOKEN;
+    config.platformAdminPassword = "";
+    process.env.PLATFORM_ADMIN_TOKEN = "platform-token-fallback-test";
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/platform/auth/login",
+        remoteAddress: "10.0.0.11",
+        payload: { email: config.platformAdminEmail, password: "platform-token-fallback-test" },
+      });
+      expect(login.statusCode).toBe(200);
+    } finally {
+      config.platformAdminPassword = previousPassword;
+      if (previousToken === undefined) delete process.env.PLATFORM_ADMIN_TOKEN;
+      else process.env.PLATFORM_ADMIN_TOKEN = previousToken;
+    }
+  });
+
+  it("accepts the platform admin account password when no dedicated platform password is set", async () => {
+    const previousEmail = config.platformAdminEmail;
+    const previousPassword = config.platformAdminPassword;
+    const email = `platform-${randomUUID()}@test.pg`;
+    const accountPassword = "PlatformAccountPass123!";
+    await prisma.user.create({
+      data: { email, name: "Platform Account", passwordHash: await hashPassword(accountPassword) },
+    });
+    config.platformAdminEmail = email;
+    config.platformAdminPassword = "";
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/platform/auth/login",
+        remoteAddress: "10.0.0.12",
+        payload: { email, password: accountPassword },
+      });
+      expect(login.statusCode).toBe(200);
+    } finally {
+      config.platformAdminEmail = previousEmail;
+      config.platformAdminPassword = previousPassword;
+    }
+  });
+
+  it("does not accept the platform token when a dedicated password is set", async () => {
+    const previousPassword = config.platformAdminPassword;
+    const previousToken = process.env.PLATFORM_ADMIN_TOKEN;
+    config.platformAdminPassword = "dedicated-platform-password";
+    process.env.PLATFORM_ADMIN_TOKEN = "platform-token-fallback-test";
+    try {
+      const login = await app.inject({
+        method: "POST",
+        url: "/api/platform/auth/login",
+        remoteAddress: "10.0.0.13",
+        payload: { email: config.platformAdminEmail, password: "platform-token-fallback-test" },
+      });
+      expect(login.statusCode).toBe(401);
+    } finally {
+      config.platformAdminPassword = previousPassword;
+      if (previousToken === undefined) delete process.env.PLATFORM_ADMIN_TOKEN;
+      else process.env.PLATFORM_ADMIN_TOKEN = previousToken;
     }
   });
 

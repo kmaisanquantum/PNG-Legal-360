@@ -9,6 +9,7 @@ import {
   PLATFORM_SESSION_COOKIE,
   requireAuth,
   requirePlatform,
+  verifyPassword,
 } from "../lib/auth";
 import { badRequest, forbidden, notFound, unauthorized } from "../lib/errors";
 import { parse, zEmail, zUuid } from "../lib/validation";
@@ -29,6 +30,28 @@ async function platformAdminId(): Promise<string> {
     });
   }
   return user.id;
+}
+
+function matchesSecret(value: string, secret: string | undefined): boolean {
+  if (!secret) return false;
+  return safeEqual(sha256(value), sha256(secret));
+}
+
+/**
+ * The dedicated platform password is optional so existing deployments can use
+ * the platform console without provisioning another secret. When it is unset,
+ * the already-required platform token or the platform admin account password
+ * is accepted instead.
+ */
+async function platformPasswordMatches(password: string): Promise<boolean> {
+  if (config.platformAdminPassword) {
+    return matchesSecret(password, config.platformAdminPassword);
+  }
+  const token = process.env.PLATFORM_ADMIN_TOKEN ?? process.env.ADMIN_TOKEN;
+  if (matchesSecret(password, token)) return true;
+  const user = await prisma.user.findUnique({ where: { email: config.platformAdminEmail } });
+  if (!user || user.status !== "ACTIVE") return false;
+  return verifyPassword(user.passwordHash, password);
 }
 
 async function impersonationTenant(id: string): Promise<string | null> {
@@ -68,16 +91,14 @@ export async function registerPlatformRoutes(app: FastifyInstance) {
     "/api/platform/auth/login",
     { config: { rateLimit: { max: 5, timeWindow: "15 minutes" } } },
     async (request, reply) => {
-      if (!config.platformAdminPassword) {
-        return reply.code(503).send({ error: "Platform email/password login is not configured" });
-      }
       const body = parse(
         z.object({ email: zEmail, password: z.string().min(1).max(200) }),
         request.body
       );
       const emailMatches = body.email.toLowerCase() === config.platformAdminEmail.toLowerCase();
-      const passwordMatches = safeEqual(sha256(body.password), sha256(config.platformAdminPassword));
-      if (!emailMatches || !passwordMatches) throw unauthorized("Invalid email or password");
+      if (!emailMatches || !(await platformPasswordMatches(body.password))) {
+        throw unauthorized("Invalid email or password");
+      }
 
       const token = createPlatformSession(config.platformAdminEmail);
       reply.setCookie(PLATFORM_SESSION_COOKIE, token, {

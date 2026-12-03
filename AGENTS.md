@@ -73,8 +73,10 @@ publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
 - **Matter access.** ADMIN sees all; other staff see assigned matters only.
   CLIENT users are scoped to one `clientId`.
 - **Platform routes are separate.** `/api/platform/*` requires
-  `X-Platform-Token` (`PLATFORM_ADMIN_TOKEN` or `ADMIN_TOKEN`). Impersonation
-  needs tenant consent and writes audit rows.
+  `X-Platform-Token` (`PLATFORM_ADMIN_TOKEN` or `ADMIN_TOKEN`). The browser
+  console also accepts the platform admin account password or the platform
+  token when `PLATFORM_ADMIN_PASSWORD` is unset. Impersonation needs tenant
+  consent and writes audit rows.
 - **AI output is a draft.** Label it, cite documents in the same matter, and
   require an authorised user to accept before saving.
 - **Node 22 is required.** `@fastify/swagger-ui` pulls

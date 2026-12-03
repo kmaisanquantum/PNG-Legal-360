@@ -104,7 +104,9 @@ Details, test output and open issues: [PROGRESS.md](PROGRESS.md).
   `CLIENT`) plus matter-level access checks for non-admin staff.
 - Client users see only their own client record, matters, invoices, receipts,
   shared documents and enquiries.
-- Platform console uses a separate `PLATFORM_ADMIN_TOKEN` (or `ADMIN_TOKEN`).
+- Platform console signs in with `PLATFORM_ADMIN_EMAIL` and either
+  `PLATFORM_ADMIN_PASSWORD`, the platform admin account password, or
+  `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` when no dedicated password is set.
   Impersonation requires recorded tenant consent and is audited.
 - Uploads are stored outside the web root. Downloads use signed, expiring URLs.
 - Errors return a stable code and message; stack traces stay in server logs.
@@ -153,7 +155,7 @@ See [.env.example](.env.example). Required:
 | `ADMIN_TOKEN` | bootstrap and legacy platform API credential |
 | `SESSION_SECRET` | session cookie signing key, 32+ random characters |
 | `PLATFORM_ADMIN_EMAIL` | platform console login; defaults to `kmaisan@dspng.tech` |
-| `PLATFORM_ADMIN_PASSWORD` | platform console password; set as a Coolify secret |
+| `PLATFORM_ADMIN_PASSWORD` | optional platform console password; if unset, the platform admin account password or `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` is accepted |
 
 Optional: `PLATFORM_ADMIN_TOKEN`, `PORT`, `LOG_LEVEL`, `APP_URL`,
 `TRUSTED_ORIGINS`, `STORAGE_DIR`, `UPLOAD_MAX_BYTES`,

@@ -39,7 +39,9 @@ Sessions expire after `SESSION_TTL_HOURS` (default 12).
 
 The browser console at `/platform.html` signs in with
 `PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD`, then uses a short-lived
-HttpOnly session cookie. Direct API clients can continue to use:
+HttpOnly session cookie. When `PLATFORM_ADMIN_PASSWORD` is not configured, the
+platform admin account password or `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` is
+accepted instead. Direct API clients can continue to use:
 
 ```http
 X-Platform-Token: <PLATFORM_ADMIN_TOKEN or ADMIN_TOKEN>
