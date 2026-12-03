@@ -39,7 +39,7 @@ if [ "$EMBEDDED_DB" = "true" ]; then
   # Single-container mode: run PostgreSQL inside this container. Use a volume
   # mounted at $PGDATA_ROOT or data is lost on redeploy.
   missing=""
-  for name in SESSION_SECRET ADMIN_TOKEN PLATFORM_ADMIN_PASSWORD; do
+  for name in SESSION_SECRET ADMIN_TOKEN; do
     eval "value=\${${name}:-}"
     [ -n "$value" ] || missing="$missing $name"
   done
@@ -91,7 +91,7 @@ if [ "$EMBEDDED_DB" = "true" ]; then
   export DATABASE_URL="postgresql://$APP_DB_USER:$APP_DB_PASSWORD@127.0.0.1:$DB_PORT/$DB_NAME?schema=public"
 else
   missing=""
-  for name in MIGRATE_DATABASE_URL DATABASE_URL APP_DB_PASSWORD SESSION_SECRET ADMIN_TOKEN PLATFORM_ADMIN_PASSWORD; do
+  for name in MIGRATE_DATABASE_URL DATABASE_URL APP_DB_PASSWORD SESSION_SECRET ADMIN_TOKEN; do
     eval "value=\${${name}:-}"
     [ -n "$value" ] || missing="$missing $name"
   done

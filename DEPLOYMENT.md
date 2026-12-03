@@ -119,16 +119,19 @@ openssl rand -hex 32   # POSTGRES_PASSWORD
 openssl rand -hex 32   # APP_DB_PASSWORD  (must differ from the above)
 openssl rand -hex 32   # SESSION_SECRET
 openssl rand -hex 32   # ADMIN_TOKEN (legacy API access)
-openssl rand -hex 32   # PLATFORM_ADMIN_PASSWORD
+openssl rand -hex 32   # PLATFORM_ADMIN_PASSWORD (optional; recommended)
 openssl rand -hex 32   # PLATFORM_ADMIN_TOKEN (optional, separate)
 ```
 
 `SESSION_SECRET` signs session cookies. The browser platform console uses
 `PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD`; store the password as a
-Coolify secret and use a unique value. The default platform email is
-`kmaisan@dspng.tech`. `ADMIN_TOKEN` and optional `PLATFORM_ADMIN_TOKEN` remain
-available for direct platform API access. Tenant users sign in with email,
-password and optional TOTP. Treat every secret like a password.
+Coolify secret and use a unique value. If `PLATFORM_ADMIN_PASSWORD` is not set,
+the platform admin account password or `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` is
+accepted instead, so the console still works on an existing deployment. The
+default platform email is `kmaisan@dspng.tech`. `ADMIN_TOKEN` and optional
+`PLATFORM_ADMIN_TOKEN` remain available for direct platform API access. Tenant
+users sign in with email, password and optional TOTP. Treat every secret like a
+password.
 
 ## 6. Deploy the stack
 
@@ -153,7 +156,7 @@ This deploys the app and its database together with either one click.
    SESSION_SECRET    = <the third secret>
    ADMIN_TOKEN       = <legacy API token>
    PLATFORM_ADMIN_EMAIL = kmaisan@dspng.tech
-   PLATFORM_ADMIN_PASSWORD = <a strong, unique secret>
+   PLATFORM_ADMIN_PASSWORD = <optional; a strong, unique secret>
    SEED_DEMO         = true
    ```
 
@@ -209,7 +212,7 @@ separately.
    SESSION_SECRET       = <SESSION_SECRET>
    ADMIN_TOKEN          = <ADMIN_TOKEN>
    PLATFORM_ADMIN_EMAIL = kmaisan@dspng.tech
-   PLATFORM_ADMIN_PASSWORD = <a strong, unique secret>
+   PLATFORM_ADMIN_PASSWORD = <optional; a strong, unique secret>
    SEED_DEMO            = true
    ```
 
@@ -239,7 +242,7 @@ for a small firm or an evaluation; use Option A for production.
    | `SESSION_SECRET` | `openssl rand -hex 32` (required) |
    | `ADMIN_TOKEN` | `openssl rand -hex 32` (required by bootstrap; legacy API access) |
    | `PLATFORM_ADMIN_EMAIL` | `kmaisan@dspng.tech` |
-   | `PLATFORM_ADMIN_PASSWORD` | Strong, unique Coolify secret (required for console login) |
+   | `PLATFORM_ADMIN_PASSWORD` | Optional strong, unique Coolify secret; if omitted, the platform admin account password or `ADMIN_TOKEN` works |
    | `EMBEDDED_DB` | `true` (required; `1` and `yes` are accepted too, case-insensitively) |
    | `SEED_DEMO` | `true` (optional) |
    | `APP_DB_PASSWORD` | optional; generated and stored on the volume if omitted |
