@@ -1,17 +1,17 @@
-# Deploying DeepsLegal360 on Vultr + Coolify
+# Deploying PNGLegal360 on Vultr + Coolify
 
 This guide deploys the repository as a two-container stack: a Node/TypeScript API
 (which also serves the web dashboard) and PostgreSQL 16, orchestrated by Coolify
 on an Ubuntu server at Vultr.
 
-> **Read this first — scope.** DeepsLegal360 now ships all five phases:
+> **Read this first — scope.** PNGLegal360 now ships all five phases:
 > email/password authentication with optional TOTP, clients and matters,
 > billing and segregated trust accounting, documents, workflows, the client
-> portal, reports, AI assistance, integrations and the Deeps Systems platform
-> console. Before real client data goes in, replace the demo firm, rotate every
-> secret, configure off-site backups, integrate a real payment/e-signature
-> provider, and have a qualified PNG lawyer and accountant validate GST, trust
-> and limitation rules. See [Security limitations](#security-limitations) and
+> portal, reports, AI assistance, integrations and the PNGLegal360 platform
+> console. Before real client data goes in, rotate every secret, configure
+> off-site backups, integrate a real payment/e-signature provider, and have a
+> qualified PNG lawyer and accountant validate GST, trust and limitation rules.
+> See [Security limitations](#security-limitations) and
 > [Known limitations](docs/KNOWN_LIMITATIONS.md).
 
 ## Architecture
@@ -35,8 +35,8 @@ Two database roles, by design:
 | `app_user` | The running API (`DATABASE_URL`) | Non-owner, non-superuser, RLS-enforced |
 
 On every boot the app container waits for PostgreSQL, creates/updates
-`app_user`, applies Prisma migrations, re-applies RLS idempotently, optionally
-seeds a demo firm, and then starts the API. The bootstrap is safe to re-run.
+`app_user`, applies Prisma migrations, re-applies RLS idempotently, and then
+starts the API. The bootstrap is safe to re-run and never inserts tenant data.
 
 ## 1. Sizing and prerequisites
 
@@ -45,7 +45,7 @@ PostgreSQL and the app:
 
 - **Recommended:** 2 vCPU, 4 GB RAM, 80 GB SSD, Ubuntu 24.04 LTS.
 - **Minimum:** 2 vCPU, 2 GB RAM, 50 GB SSD **plus 2 GB swap**.
-- A domain you control (for example `deepslegal.example.pg`).
+- A domain you control (for example `pnglegal360.example.pg`).
 - The repository hosted somewhere Coolify can clone (GitHub is fine).
 
 ## 2. Create the Vultr server
@@ -130,7 +130,7 @@ the platform admin account password or `PLATFORM_ADMIN_TOKEN`/`ADMIN_TOKEN` is
 accepted instead, so the console still works on an existing deployment. A
 random `ADMIN_TOKEN` is not a human password: if the console rejects the
 password you use, set `PLATFORM_ADMIN_PASSWORD` explicitly and restart. The
-default platform email is `kmaisan@dspng.tech`. `ADMIN_TOKEN` and optional
+default platform email is `kmaisan@pnglegal360.pg`. `ADMIN_TOKEN` and optional
 `PLATFORM_ADMIN_TOKEN` remain available for direct platform API access. Tenant
 users sign in with email, password and optional TOTP. Treat every secret like a
 password.
@@ -157,9 +157,8 @@ This deploys the app and its database together with either one click.
    APP_DB_PASSWORD   = <the second secret>
    SESSION_SECRET    = <the third secret>
    ADMIN_TOKEN       = <legacy API token>
-   PLATFORM_ADMIN_EMAIL = kmaisan@dspng.tech
+   PLATFORM_ADMIN_EMAIL = kmaisan@pnglegal360.pg
    PLATFORM_ADMIN_PASSWORD = <optional; a strong, unique secret>
-   SEED_DEMO         = true
    ```
 
    Optional: `POSTGRES_USER`, `POSTGRES_DB`, `APP_DB_USER`, `LOG_LEVEL`.
@@ -213,9 +212,8 @@ separately.
    APP_DB_PASSWORD      = <APP_DB_PASSWORD>
    SESSION_SECRET       = <SESSION_SECRET>
    ADMIN_TOKEN          = <ADMIN_TOKEN>
-   PLATFORM_ADMIN_EMAIL = kmaisan@dspng.tech
+   PLATFORM_ADMIN_EMAIL = kmaisan@pnglegal360.pg
    PLATFORM_ADMIN_PASSWORD = <optional; a strong, unique secret>
-   SEED_DEMO            = true
    ```
 
    The app's entrypoint creates `app_user` inside the managed database and
@@ -243,10 +241,9 @@ for a small firm or an evaluation; use Option A for production.
    | --- | --- |
    | `SESSION_SECRET` | `openssl rand -hex 32` (required) |
    | `ADMIN_TOKEN` | `openssl rand -hex 32` (required by bootstrap; legacy API access) |
-   | `PLATFORM_ADMIN_EMAIL` | `kmaisan@dspng.tech` |
+   | `PLATFORM_ADMIN_EMAIL` | `kmaisan@pnglegal360.pg` |
    | `PLATFORM_ADMIN_PASSWORD` | Optional strong, unique Coolify secret; if omitted, the platform admin account password or `ADMIN_TOKEN` works |
    | `EMBEDDED_DB` | `true` (required; `1` and `yes` are accepted too, case-insensitively) |
-   | `SEED_DEMO` | `true` (optional) |
    | `APP_DB_PASSWORD` | optional; generated and stored on the volume if omitted |
 
 3. Add **Persistent Storage** as a **volume** mounted at
@@ -281,13 +278,16 @@ because `initdb` refuses a mount point that already contains files. The
 generated application password is kept in
 `/var/lib/postgresql/data/.app_db_password`. The container healthcheck runs
 `gosu node curl /api/health` and allows a 180-second start period, which is
-enough for `initdb`, migrations, and the optional seed.
+enough for `initdb`, migrations and RLS.
 
 ## 7. First login and verification
 
-1. Open `https://app.yourdomain`. Sign in with a seeded demo user, for example
-   `meri.kila@kumullegal.pg` / `DemoPass1234!`, firm slug `kumul-legal`.
-2. Check the dashboard, clients, matters, billing, trust, documents and reports.
+1. Open `https://app.yourdomain`. The database has no tenants. Choose
+   **Register a new firm** or call `POST /api/onboarding` to create the first
+   tenant and its ADMIN user. If `ONBOARDING_TOKEN` is set, send it as
+   `X-Onboarding-Token`.
+2. Sign in as that ADMIN user and check the dashboard, clients, matters,
+   billing, trust, documents and reports.
 3. Verify from any machine:
 
    ```bash
@@ -301,34 +301,18 @@ enough for `initdb`, migrations, and the optional seed.
      https://app.yourdomain/api/platform/tenants
    ```
 
-4. Change every demo password, remove demo users, and set `SEED_DEMO=false`
-   before production. The demo firm is only for evaluation.
+4. Create additional firms through onboarding. There are no shared or default
+   accounts to remove.
 
-## 8. Turning off the demo seed and demo data
+## 8. First firm and staff accounts
 
-The seed is idempotent: it never duplicates rows. To remove demo data, connect
-to the database and delete inside a tenant-scoped transaction:
+The first ADMIN is created by `POST /api/onboarding` or the **Register a new
+firm** form. That ADMIN can then invite or create staff accounts and assign
+roles from the firm dashboard. Client portal users are linked to a client
+record, not to a firm membership role.
 
-```bash
-# On the server, find the db container
-docker ps --format '{{.Names}}' | grep -E 'db-\d+$'
-# e.g. png-legal-360-db-1
-
-docker exec -it <db-container> psql -U migrator -d deepslegal
-```
-
-```sql
-BEGIN;
-SELECT set_config('app.tenant_id', (SELECT id::text FROM "Tenant" WHERE slug='demo-law-firm'), true);
-DELETE FROM "Membership" WHERE "tenantId" = current_setting('app.tenant_id')::uuid;
--- AuditLog is append-only; the trigger blocks deletes. Drop the trigger only if
--- you really want to erase the demo audit trail, then recreate it.
-COMMIT;
-DELETE FROM "Tenant" WHERE slug='demo-law-firm';
-DELETE FROM "User" WHERE email='demo@deepslegal.pg';
-```
-
-Then set `SEED_DEMO=false` in Coolify and redeploy.
+Set `ONBOARDING_TOKEN` before exposing the site publicly if you do not want
+self-registration. Send the same value in the `X-Onboarding-Token` header.
 
 ## 9. Operations
 
@@ -355,7 +339,7 @@ The Compose file mounts a `db-backups` volume at `/backups` in the database
 container. Create a **Scheduled Task** in Coolify on the `db` service:
 
 ```bash
-pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" | gzip > /backups/deepslegal-$(date -Iseconds).sql.gz
+pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" | gzip > /backups/pnglegal360-$(date -Iseconds).sql.gz
 find /backups -name '*.sql.gz' -mtime +14 -delete
 ```
 
@@ -369,8 +353,8 @@ strategy on its own. Also:
 Restore:
 
 ```bash
-gunzip -c deepslegal-<timestamp>.sql.gz | docker exec -i <db-container> \
-  psql -U migrator -d deepslegal
+gunzip -c pnglegal360-<timestamp>.sql.gz | docker exec -i <db-container> \
+  psql -U migrator -d pnglegal360
 # Then restart the app so the entrypoint re-creates app_user and re-applies RLS.
 ```
 
@@ -427,15 +411,15 @@ These are properties of the current code, not deployment mistakes:
   data. Prefer Option A for production.
 - **Audit rows are append-only for the app role** but a database superuser can
   still alter them. Restrict superuser access and keep off-site backups.
-- **Demo credentials are public.** Remove demo users and set `SEED_DEMO=false`
-  before production.
+- **Firm self-registration is open by default.** Set `ONBOARDING_TOKEN` if
+  tenants must be created by an operator only.
 - **Payment, e-signature and court adapters are stubs.** Webhook signature
   verification and API contracts are implemented and tested, but no live
   provider is connected.
 - **GST, trust, court and limitation rules are configuration.** They are not
   legal or accounting advice. Have qualified PNG professionals validate them.
 
-Before handling real client data: replace the demo firm, rotate all secrets,
+Before handling real client data: create the production firm, rotate all secrets,
 enable HTTPS, configure encrypted off-site backups and test a restore, connect a
 real payment and e-signature provider, and run a penetration test.
 

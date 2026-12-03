@@ -130,7 +130,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       const tenant = await prisma.tenant.findUnique({ where: { id: membership.tenantId } });
       if (!tenant) return reply.code(401).send({ error: "Invalid email or password" });
       if (tenant.status !== "ACTIVE") {
-        return reply.code(403).send({ error: "Firm account is suspended. Contact Deeps Systems support." });
+        return reply.code(403).send({ error: "Firm account is suspended. Contact PNGLegal360 support." });
       }
 
       const { token } = await createSession(user.id, tenant.id, { ip: request.ip, userAgent: String(request.headers["user-agent"] ?? "") });
@@ -251,7 +251,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
       const link = `${request.protocol}://${request.host}/#/reset?token=${token}`;
       await sendEmail({
         to: user.email,
-        subject: "DeepsLegal360 password reset",
+        subject: "PNGLegal360 password reset",
         text: `Use this link within one hour to reset your password: ${link}`,
       });
       request.log.info({ userId: user.id }, "password reset requested");

@@ -156,7 +156,7 @@ describe("platform console", () => {
   it("signs in the configured platform account with an HttpOnly cookie", async () => {
     const previousEmail = config.platformAdminEmail;
     const previousPassword = config.platformAdminPassword;
-    config.platformAdminEmail = "kmaisan@dspng.tech";
+    config.platformAdminEmail = "kmaisan@pnglegal360.pg";
     config.platformAdminPassword = "platform-test-password";
     try {
       const invalid = await app.inject({

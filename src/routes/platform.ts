@@ -26,7 +26,7 @@ async function platformAdminUser() {
     user = await prisma.user.create({
       data: {
         email: config.platformAdminEmail,
-        name: "Deeps Systems Platform Admin",
+        name: "PNGLegal360 Platform Admin",
         passwordHash: await hashPassword(config.platformAdminPassword || randomToken(32)),
         status: "ACTIVE",
       },
@@ -184,7 +184,7 @@ export async function registerPlatformRoutes(app: FastifyInstance) {
       where: { id: admin.id },
       data: { mfaSecretEnc: encryptSecret(secret) },
     });
-    return { secret, otpauth: otpauthUrl(secret, admin.email, "Deeps Systems Platform") };
+    return { secret, otpauth: otpauthUrl(secret, admin.email, "PNGLegal360 Platform") };
   });
 
   app.post("/api/platform/auth/mfa/enable", async (request) => {

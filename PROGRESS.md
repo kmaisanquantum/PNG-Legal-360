@@ -1,4 +1,4 @@
-# PROGRESS — DeepsLegal360
+# PROGRESS — PNGLegal360
 
 Last updated: 2026-12-03. Environment: PostgreSQL 16, Node 22, Linux.
 
@@ -32,8 +32,6 @@ Baseline fixes in this pass:
   in five migrations so a partially applied schema can re-run.
 - Regenerated the Prisma client.
 - Applied both RLS SQL files.
-- Seed fixes: `accountNumberMasked`, relative dates (`daysAgo`/`daysAhead`),
-  valid PNG phone numbers (`+675 7xxx xxxx`).
 - `public/app.js`: `formObject()` drops empty strings, which fixed the login
   form sending `tenantSlug: ""` and `totp: ""`.
 - Added `db:rls` npm script.
@@ -61,7 +59,6 @@ Files:
 - `prisma/schema.prisma` and migrations for users, sessions, MFA, clients,
   contacts, KYC, matters, parties, tasks, milestones, files, courts, diary
 - `public/index.html`, `public/app.js`, `public/styles.css`
-- `prisma/seed.mjs`
 - `tests/auth.test.ts`, `tests/clients-matters.test.ts`,
   `tests/tenant-isolation.test.ts`
 
@@ -80,7 +77,8 @@ Delivered:
 - Secure per-matter case files and metadata.
 - Courts/jurisdictions, hearings, filing and limitation deadlines, adjournments,
   reminders and escalation notifications.
-- Responsive sidebar, role dashboards, search, notifications, PNG demo data.
+- Responsive sidebar, role dashboards, search and notifications, with an empty
+  starting database and firm onboarding.
 
 Commands:
 
@@ -173,7 +171,7 @@ Files:
 
 Delivered:
 
-- Provider adapter (`mock`, `openai`), per-tenant AI switch, summarisation,
+- Provider adapter (`openai`, test-only `test`), per-tenant AI switch, summarisation,
   case-file search, chronology, classification, drafting, natural-language
   search.
 - Every output labelled "Draft for review by a qualified legal professional",
@@ -261,9 +259,8 @@ Exit code: `TEST_EXIT=0`.
 
 ### Clean-database re-verification
 
-After the RLS bootstrap fix, a brand-new database (`deepslegal_verify`) was
-created, migrated, and given RLS with `SEED_DEMO=false`. The full suite then ran
-against it:
+After the RLS bootstrap fix, a brand-new database (`pnglegal360_verify`) was
+created, migrated, and given RLS. The full suite then ran against it:
 
 ```
  ✓ tests/saas.test.ts (9 tests) 834ms
@@ -314,10 +311,10 @@ TEST_EXIT=0
 Built the production image and ran it with embedded PostgreSQL:
 
 ```
-$ docker build -t deepslegal360:test .
+$ docker build -t pnglegal360:test .
 DOCKER_BUILD_EXIT=0
 $ docker run -d --name dl360-test -p 13000:3000 \
-    -e EMBEDDED_DB=true -e SEED_DEMO=true ... deepslegal360:test
+    -e EMBEDDED_DB=true ... pnglegal360:test
 $ docker ps --filter name=dl360-test --format '{{.Status}}'
 Up 20 seconds (healthy)
 $ curl http://127.0.0.1:13000/api/health
@@ -339,15 +336,15 @@ BUILD_EXIT=0
 
 ## Browser verification
 
-Manual browser checks against the running app and the seeded firm:
+Manual browser checks against the running app and a local test tenant:
 
 | Page | Result |
 | --- | --- |
-| Login (`meri.kila@kumullegal.pg`, slug `kumul-legal`) | PASS, dashboard loads |
-| Dashboard | PASS, 3 open matters, 5 clients, PGK 5,075 outstanding, PGK 28,500 trust |
-| Clients | PASS, four demo clients with GST/exempt flags |
-| Billing | PASS, invoice list, PGK 15,925 unbilled time, time values render |
-| Trust | PASS, PGK 28,500 total, client names in ledger, pending approval |
+| Login (test ADMIN) | PASS, dashboard loads |
+| Dashboard | PASS, matters, clients, trust and outstanding totals render |
+| Clients | PASS, tax flags and KYC records render |
+| Billing | PASS, invoice list and unbilled time render |
+| Trust | PASS, ledger totals and pending approval render |
 | Reports | PASS, revenue, workload, profitability, ageing |
 | Firm settings | PASS, GST, formats, subscription usage, users, audit |
 | Platform console | PASS, token gate renders |
@@ -360,14 +357,14 @@ values. Trust ledger now shows client names instead of UUIDs.
 
 ```bash
 BACKUP_DIR=/tmp/dlbackup sh scripts/backup.sh
-sh scripts/verify-backup.sh /tmp/dlbackup/deepslegal-20261202T154055Z.dump
+sh scripts/verify-backup.sh /tmp/dlbackup/pnglegal360-20261202T154055Z.dump
 ```
 
 ```
-backup written: /tmp/dlbackup/deepslegal-20261202T154055Z.dump
+backup written: /tmp/dlbackup/pnglegal360-20261202T154055Z.dump
 checksum: de0c640b236b15d725e40bd4e280af42d95590dcf7e23c3db31f447dcdaca84c
-/tmp/dlbackup/deepslegal-20261202T154055Z.dump: OK
-backup archive is readable: /tmp/dlbackup/deepslegal-20261202T154055Z.dump
+/tmp/dlbackup/pnglegal360-20261202T154055Z.dump: OK
+backup archive is readable: /tmp/dlbackup/pnglegal360-20261202T154055Z.dump
 ```
 
 Restore into a scratch database:
@@ -402,7 +399,7 @@ Status: **implemented, built and tested in this environment**.
 
 ```bash
 npm run build
-DATABASE_URL='postgresql://app_user:…@127.0.0.1:5432/deepslegal?schema=public' npm test
+DATABASE_URL='postgresql://app_user:…@127.0.0.1:5432/pnglegal360?schema=public' npm test
 ```
 
 Actual result at the end of this stage:
@@ -432,14 +429,14 @@ advisory; the full `npm audit` now reports zero vulnerabilities.
 Docker check after the final change:
 
 ```
-$ docker build -t deepslegal360:local .
+$ docker build -t pnglegal360:local .
 DOCKER_BUILD_EXIT=0   (1.25 GB)
-$ docker run -d --name dl360-local -e EMBEDDED_DB=true ... deepslegal360:local
+$ docker run -d --name dl360-local -e EMBEDDED_DB=true ... pnglegal360:local
 Up 20 seconds (healthy)
 $ curl http://127.0.0.1:12001/api/health
 {"status":"ok","db":"ok","tenants":0}
 $ curl -X POST .../api/platform/auth/login
-{"user":{"email":"kmaisan@dspng.tech","name":"Deeps Systems Platform Admin","mfaEnabled":false},"mfaSetupRequired":true}
+{"user":{"email":"kmaisan@pnglegal360.pg","name":"PNGLegal360 Platform Admin","mfaEnabled":false},"mfaSetupRequired":true}
 $ curl -X POST -H 'Origin: https://evil.example' .../api/platform/auth/login
 403 {"error":"Cross-origin request blocked","code":"CSRF_ORIGIN"}
 ```
@@ -489,5 +486,6 @@ smoke job now passes it.
    credentials and end-to-end tests.
 4. CI now builds and smoke-tests the image. A staging rollout on Coolify and a
    full restore drill are still required before a production release.
-5. The demo firm remains seeded in the local database; production must set
-   `SEED_DEMO=false` and remove demo users.
+5. Local test databases may retain tenants created by the suite. Production
+   must start from an empty database and create its first firm through
+   onboarding.

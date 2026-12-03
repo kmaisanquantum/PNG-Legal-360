@@ -1,6 +1,6 @@
 # Backup and disaster recovery
 
-DeepsLegal360 stores all firm data in PostgreSQL. Uploaded documents live under
+PNGLegal360 stores all firm data in PostgreSQL. Uploaded documents live under
 `STORAGE_DIR` (default `./storage` in local use, `/data/storage` in Docker).
 Back up both.
 
@@ -17,9 +17,9 @@ They read `MIGRATE_DATABASE_URL`, the schema-owner connection. The API role
 where it lands in shell history.
 
 ```bash
-export MIGRATE_DATABASE_URL='postgresql://migrator:…@host:5432/deepslegal'
+export MIGRATE_DATABASE_URL='postgresql://migrator:…@host:5432/pnglegal360'
 BACKUP_DIR=/backups sh scripts/backup.sh
-sh scripts/verify-backup.sh /backups/deepslegal-20261202T154055Z.dump
+sh scripts/verify-backup.sh /backups/pnglegal360-20261202T154055Z.dump
 ```
 
 `BACKUP_RETENTION_DAYS` defaults to 14.
@@ -35,7 +35,7 @@ export BACKUP_GPG_PASSPHRASE_FILE=/secure/passphrase  # symmetric AES-256
 ```
 
 Set `BACKUP_INCLUDE_FILES=true` to archive `STORAGE_DIR` in the same run. The
-script writes `deepslegal-<stamp>.dump.gpg` and `storage-<stamp>.tar.gz.gpg`
+script writes `pnglegal360-<stamp>.dump.gpg` and `storage-<stamp>.tar.gz.gpg`
 with matching `.sha256` files. The plaintext temporary files are removed after
 encryption. Restore needs the same passphrase file or an imported private key.
 
@@ -57,16 +57,16 @@ tar -C /data -czf /backups/storage-$(date -u +%Y%m%dT%H%M%SZ).tar.gz storage
 ## Restore procedure
 
 1. Provision PostgreSQL 16 and create an empty database.
-2. Create the roles and apply the baseline (without seeding):
-   `SEED_DEMO=false sh scripts/init-db.sh`.
+2. Create the roles and apply migrations and RLS:
+   `sh scripts/init-db.sh`.
 3. Restore:
 
 ```bash
-export MIGRATE_DATABASE_URL='postgresql://migrator:…@host:5432/deepslegal'
-RESTORE_CONFIRM=yes sh scripts/restore.sh /backups/deepslegal-<stamp>.dump
+export MIGRATE_DATABASE_URL='postgresql://migrator:…@host:5432/pnglegal360'
+RESTORE_CONFIRM=yes sh scripts/restore.sh /backups/pnglegal360-<stamp>.dump
 # For an encrypted archive:
 RESTORE_CONFIRM=yes BACKUP_GPG_PASSPHRASE_FILE=/secure/passphrase \
-  sh scripts/restore.sh /backups/deepslegal-<stamp>.dump.gpg
+  sh scripts/restore.sh /backups/pnglegal360-<stamp>.dump.gpg
 ```
 
 4. Restore uploaded files into `STORAGE_DIR`.
@@ -90,10 +90,10 @@ passed `sha256sum -c`, `pg_restore --list`, and a full restore into a scratch
 database:
 
 ```
-backup written: /tmp/dlbackup/deepslegal-20261202T154055Z.dump
+backup written: /tmp/dlbackup/pnglegal360-20261202T154055Z.dump
 checksum: de0c640b236b15d725e40bd4e280af42d95590dcf7e23c3db31f447dcdaca84c
-/tmp/dlbackup/deepslegal-20261202T154055Z.dump: OK
-backup archive is readable: /tmp/dlbackup/deepslegal-20261202T154055Z.dump
+/tmp/dlbackup/pnglegal360-20261202T154055Z.dump: OK
+backup archive is readable: /tmp/dlbackup/pnglegal360-20261202T154055Z.dump
 77
 RESTORE_TEST_OK
 ```
@@ -103,7 +103,7 @@ RESTORE_TEST_OK
 A scratch run with a passphrase file and `BACKUP_INCLUDE_FILES=true` produced:
 
 ```
-database backup written: /tmp/dlbk/out/deepslegal-20261203T130416Z.dump.gpg
+database backup written: /tmp/dlbk/out/pnglegal360-20261203T130416Z.dump.gpg
 checksum: 403b3262632262df250731402024566cdca4badb858265303104da885fcf64b3
 file backup written: /tmp/dlbk/out/storage-20261203T130416Z.tar.gz.gpg
 ```
@@ -111,12 +111,12 @@ file backup written: /tmp/dlbk/out/storage-20261203T130416Z.tar.gz.gpg
 Verification:
 
 ```
-deepslegal-20261203T130416Z.dump.gpg: OK
+pnglegal360-20261203T130416Z.dump.gpg: OK
 storage-20261203T130416Z.tar.gz.gpg: OK
 gpg: AES256.CFB encrypted data
 ; TOC Entries: 534
 RESTORE_LIST_OK
-storage/demo/evidence.txt
+storage/tenant/evidence.txt
 STORAGE_OK
 ```
 
@@ -166,7 +166,7 @@ GET /api/tenant/export
 Authorization: Bearer <session token>
 ```
 
-Deeps Systems support can export one tenant with the platform token:
+PNGLegal360 support can export one tenant with the platform token:
 
 ```http
 GET /api/platform/tenants/:id/export

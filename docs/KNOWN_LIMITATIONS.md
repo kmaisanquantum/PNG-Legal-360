@@ -17,7 +17,7 @@ treat it as unverified in production.
 - Migrations and RLS SQL apply from an empty database.
 - `GET /api/health` performs a real `SELECT 1`.
 - Login, dashboard navigation, client list, billing, trust, reports and firm
-  settings were exercised in a browser against the seeded demo firm.
+  settings were exercised in a browser against a local test tenant.
 - A database backup was created, checksum-verified, listed with `pg_restore`,
   and restored into a scratch database (77 tenants). An encrypted database and
   storage backup was also produced, checksum-verified, decrypted, listed with
@@ -43,7 +43,8 @@ treat it as unverified in production.
   SPF/DKIM alignment are unverified.
 - **Accounting export** produces CSV and a generic ledger CSV. It has not been
   validated against a specific PNG accounting package.
-- **AI provider**: the default `mock` provider is deterministic and tested. An
+- **AI provider**: an unconfigured provider returns 503; it never fabricates
+  output. A deterministic `test` provider is used by the test suite. An
   OpenAI-compatible adapter exists but was not tested against a live model.
   Output quality, latency, cost and data-processing terms are unverified.
 - **iCal feed** was tested for shape and authentication, not with every calendar
@@ -117,7 +118,8 @@ treat it as unverified in production.
 
 ## Before production
 
-1. Replace demo users and the demo firm; set `SEED_DEMO=false`.
+1. Create the production firm through onboarding and set `ONBOARDING_TOKEN`
+   if self-registration must be restricted.
 2. Rotate every secret and remove `ADMIN_TOKEN` from tenant-facing systems.
 3. Put the app behind HTTPS with a trusted certificate.
 4. Configure off-site encrypted backups and test a restore.

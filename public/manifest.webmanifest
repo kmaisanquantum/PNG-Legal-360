@@ -1,6 +1,6 @@
 {
-  "name": "DeepsLegal360",
-  "short_name": "DeepsLegal",
+  "name": "PNGLegal360",
+  "short_name": "PNGLegal360",
   "description": "Legal practice management and billing for PNG law firms",
   "start_url": "/",
   "display": "standalone",

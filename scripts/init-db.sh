@@ -1,5 +1,5 @@
 #!/bin/sh
-# Idempotent database bootstrap: role, migrations, RLS, optional demo seed.
+# Idempotent database bootstrap: role, migrations, RLS.
 set -eu
 
 : "${MIGRATE_DATABASE_URL:?MIGRATE_DATABASE_URL is required}"
@@ -26,10 +26,5 @@ for sql in prisma/sql/*.sql; do
   echo "[init-db]   $sql"
   psql "$PSQL_URL" -v ON_ERROR_STOP=1 -v app_user="$APP_DB_USER" -f "$sql"
 done
-
-if [ "${SEED_DEMO:-false}" = "true" ]; then
-  echo "[init-db] seeding demo data"
-  node prisma/seed.mjs
-fi
 
 echo "[init-db] done"

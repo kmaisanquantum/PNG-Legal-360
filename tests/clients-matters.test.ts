@@ -61,8 +61,8 @@ describe("conflict of interest", () => {
 
   it("returns conflict search results", async () => {
     const firm = await createFirm("PARTNER");
-    await makeClient(firm.token, "Kumul Enterprises Ltd");
-    const res = await inject(app, "GET", "/api/conflicts?query=Kumul%20Enterprises%20Ltd", firm.token);
+    await makeClient(firm.token, "Test Enterprises Ltd");
+    const res = await inject(app, "GET", "/api/conflicts?query=Test%20Enterprises%20Ltd", firm.token);
     expect(res.statusCode).toBe(200);
     expect(res.json().result).toBe("CONFLICT");
     expect(res.json().matches.length).toBeGreaterThan(0);
