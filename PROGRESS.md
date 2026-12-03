@@ -38,6 +38,14 @@ Baseline fixes in this pass:
   form sending `tenantSlug: ""` and `totp: ""`.
 - Added `db:rls` npm script.
 - Added `.github/workflows/ci.yml`.
+- Fresh-database bootstrap exposed a real RLS bug: `SECURITY DEFINER` lookup
+  functions owned by `migrator` returned no rows under `FORCE ROW LEVEL
+  SECURITY`. Replaced them with SELECT-only policies keyed to unguessable
+  values (`app.user_id`, `app.api_key_hash`, `app.payment_reference`,
+  `app.signature_request_id`, `app.impersonation_id`) and added `withUser` /
+  `withLookup` transaction helpers. This fixed login, API-key auth, webhook
+  processing and impersonation on a clean install.
+- Fixed `db:rls` to strip Prisma's `?schema=public`, which `psql` rejects.
 
 ## Phase 1 — Core legal practice
 
@@ -250,6 +258,32 @@ the CI run):
 ```
 
 Exit code: `TEST_EXIT=0`.
+
+### Clean-database re-verification
+
+After the RLS bootstrap fix, a brand-new database (`deepslegal_verify`) was
+created, migrated, and given RLS with `SEED_DEMO=false`. The full suite then ran
+against it:
+
+```
+ ✓ tests/saas.test.ts (9 tests) 834ms
+ ✓ tests/trust.test.ts (8 tests) 1319ms
+ ✓ tests/billing.test.ts (6 tests) 1139ms
+ ✓ tests/clients-matters.test.ts (7 tests) 723ms
+ ✓ tests/integrations.test.ts (5 tests) 1233ms
+ ✓ tests/auth.test.ts (7 tests) 562ms
+ ✓ tests/ai.test.ts (5 tests) 1033ms
+ ✓ tests/portal.test.ts (4 tests) 941ms
+ ✓ tests/workflows.test.ts (4 tests) 730ms
+ ✓ tests/documents.test.ts (4 tests) 662ms
+ ✓ tests/reports.test.ts (2 tests) 621ms
+ ✓ tests/tenant-isolation.test.ts (6 tests) 302ms
+
+ Test Files  12 passed (12)
+      Tests  67 passed (67)
+```
+
+Exit code: `TEST_EXIT=0`. The scratch database was dropped afterwards.
 
 ## Build (final)
 

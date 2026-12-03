@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { createHmac, randomUUID } from "node:crypto";
-import { prisma, withTenant } from "../lib/tenant-db";
+import { withLookup, withTenant } from "../lib/tenant-db";
 import { requireAuth } from "../lib/auth";
 import { assertPermission } from "../lib/permissions";
 import { getMatterOrThrow } from "../lib/access";
@@ -24,17 +24,23 @@ function verifyHmac(secret: string, payload: string, signature: string | undefin
 }
 
 async function tenantForPaymentIntent(reference: string): Promise<string | null> {
-  const rows = await prisma.$queryRaw<{ tenant_id: string | null }[]>`
-    SELECT app_payment_intent_tenant(${reference}) AS tenant_id
-  `;
-  return rows[0]?.tenant_id ?? null;
+  return withLookup("app.payment_reference", reference, async (tx) => {
+    const intent = await tx.paymentIntent.findFirst({
+      where: { reference },
+      select: { tenantId: true },
+    });
+    return intent?.tenantId ?? null;
+  });
 }
 
 async function tenantForSignatureRequest(id: string): Promise<string | null> {
-  const rows = await prisma.$queryRaw<{ tenant_id: string | null }[]>`
-    SELECT app_signature_request_tenant(${id}::uuid) AS tenant_id
-  `;
-  return rows[0]?.tenant_id ?? null;
+  return withLookup("app.signature_request_id", id, async (tx) => {
+    const signature = await tx.signatureRequest.findFirst({
+      where: { id },
+      select: { tenantId: true },
+    });
+    return signature?.tenantId ?? null;
+  });
 }
 
 function requireApiKey(request: FastifyRequest, scope: (typeof SCOPES)[number]) {

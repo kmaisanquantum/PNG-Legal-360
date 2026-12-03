@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { prisma, withTenant } from "../lib/tenant-db";
+import { prisma, withLookup, withTenant } from "../lib/tenant-db";
 import { createSession, hashPassword, requireAuth, requirePlatform } from "../lib/auth";
 import { badRequest, forbidden, notFound, unauthorized } from "../lib/errors";
 import { parse, zUuid } from "../lib/validation";
@@ -26,10 +26,13 @@ async function platformAdminId(): Promise<string> {
 }
 
 async function impersonationTenant(id: string): Promise<string | null> {
-  const rows = await prisma.$queryRaw<{ tenant_id: string | null }[]>`
-    SELECT app_impersonation_tenant(${id}::uuid) AS tenant_id
-  `;
-  return rows[0]?.tenant_id ?? null;
+  return withLookup("app.impersonation_id", id, async (tx) => {
+    const session = await tx.impersonationSession.findFirst({
+      where: { id },
+      select: { tenantId: true },
+    });
+    return session?.tenantId ?? null;
+  });
 }
 
 async function platformAudit(
