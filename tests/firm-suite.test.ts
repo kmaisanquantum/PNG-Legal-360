@@ -207,6 +207,21 @@ describe("report exports and security headers", () => {
     expect(blocked.statusCode).toBe(403);
     expect(blocked.json().code).toBe("CSRF_ORIGIN");
   });
+
+  it("accepts same-origin mutations behind a reverse proxy", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/auth/login",
+      headers: {
+        origin: "https://pnglegal360.example",
+        host: "app:3000",
+        "x-forwarded-host": "pnglegal360.example",
+        "x-forwarded-proto": "https",
+      },
+      payload: { email: "nobody@example.com", password: "wrong-password" },
+    });
+    expect(res.statusCode).toBe(401);
+  });
 });
 
 describe("platform super-admin MFA", () => {

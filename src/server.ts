@@ -33,6 +33,28 @@ function isPublic(url: string): boolean {
   return PUBLIC_PREFIXES.some((prefix) => url.startsWith(prefix));
 }
 
+function headerValues(value: string | string[] | undefined): string[] {
+  if (!value) return [];
+  return (Array.isArray(value) ? value : [value])
+    .flatMap((part) => part.split(","))
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function isSameOrigin(
+  origin: string,
+  request: { protocol: string; headers: Record<string, string | string[] | undefined> },
+): boolean {
+  const protocols = new Set([request.protocol, ...headerValues(request.headers["x-forwarded-proto"])]);
+  const hosts = [
+    ...headerValues(request.headers["x-forwarded-host"]),
+    ...headerValues(request.headers.host),
+  ];
+  return hosts.some((host) =>
+    [...protocols].some((protocol) => origin.toLowerCase() === `${protocol}://${host}`.toLowerCase()),
+  );
+}
+
 export function buildServer() {
   const app = Fastify({
     logger: { level: config.logLevel, redact: ["req.headers.authorization", "req.headers.cookie"] },
@@ -96,7 +118,7 @@ export function buildServer() {
       const origin = request.headers.origin;
       if (origin) {
         const allowed = new Set([config.appUrl, ...config.trustedOrigins]);
-        if (!allowed.has(origin)) {
+        if (!allowed.has(origin) && !isSameOrigin(origin, request)) {
           return reply.code(403).send({ error: "Cross-origin request blocked", code: "CSRF_ORIGIN" });
         }
       }
