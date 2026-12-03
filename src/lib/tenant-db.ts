@@ -18,4 +18,35 @@ export async function withTenant<T>(
   });
 }
 
+export type LookupSetting =
+  | "app.api_key_hash"
+  | "app.payment_reference"
+  | "app.signature_request_id"
+  | "app.impersonation_id";
+
+/** Look up one unguessable row before its tenant is known. SELECT-only policy. */
+export async function withLookup<T>(
+  setting: LookupSetting,
+  value: string,
+  fn: (tx: TenantTx) => Promise<T>
+): Promise<T> {
+  if (!value || value.length > 500) throw new Error("Invalid lookup value");
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config(${setting}, ${value}, true)`;
+    return fn(tx);
+  });
+}
+
+/** Resolve a user's own memberships before a tenant is known. */
+export async function withUser<T>(
+  userId: string,
+  fn: (tx: TenantTx) => Promise<T>
+): Promise<T> {
+  if (!UUID.test(userId)) throw new Error("Invalid user id");
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT set_config('app.user_id', ${userId}, true)`;
+    return fn(tx);
+  });
+}
+
 export { Prisma };

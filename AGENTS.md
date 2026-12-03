@@ -17,7 +17,7 @@ HTML/CSS/JS frontend. Deployed with Docker Compose on Coolify.
 | `npm run db:setup` | Idempotent: create roles, migrate, apply RLS, seed |
 | `npm run db:seed` | Seed the PNG demo firm (idempotent) |
 | `npm run db:migrate` | `prisma migrate dev` (development only) |
-| `npm run db:rls` | Apply every `prisma/sql/*.sql` file |
+| `npm run db:rls` | Apply every `prisma/sql/*.sql` file (strips `?schema=public`) |
 | `sh scripts/backup.sh` | Custom-format `pg_dump` + checksum + retention |
 | `sh scripts/restore.sh <dump>` | Restore, then re-apply RLS (`RESTORE_CONFIRM=yes`) |
 
@@ -64,6 +64,12 @@ publishes the app on <http://localhost:3000>. Plain `docker-compose.yml` uses
   settings. Rounding is half-up per line, then summed.
 - **Trust entries are append-only.** Corrections use reversals. The creator
   cannot approve their own entry. A client balance can never go negative.
+- **Bootstrap lookups use scoped GUCs.** Login resolves memberships through
+  `withUser` (`app.user_id`), and API keys, payment references, signature
+  requests and impersonation use `withLookup`. Their RLS policies are
+  SELECT-only and keyed to the exact unguessable value. Do not reintroduce
+  `SECURITY DEFINER` functions owned by `migrator`: under `FORCE ROW LEVEL
+  SECURITY` they see no rows.
 - **Matter access.** ADMIN sees all; other staff see assigned matters only.
   CLIENT users are scoped to one `clientId`.
 - **Platform routes are separate.** `/api/platform/*` requires

@@ -140,51 +140,35 @@ CREATE INDEX IF NOT EXISTS document_fts_idx ON "Document"
 CREATE INDEX IF NOT EXISTS casefile_name_idx ON "CaseFile" ("tenantId", filename);
 
 -- ---------------------------------------------------------------------------
--- API key lookup before a tenant context exists.
--- The key hash is unguessable and the function only returns the tenant id.
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION app_api_key_tenant(key_hash text) RETURNS uuid
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT "tenantId" FROM "ApiKey"
-  WHERE "keyHash" = key_hash
-    AND "revokedAt" IS NULL
-    AND ("expiresAt" IS NULL OR "expiresAt" > now())
-  LIMIT 1
-$$;
+-- Unguessable lookup values used before a tenant context exists.
+-- Each policy is SELECT-only and exposes one row only when the API supplies
+-- the exact secret value inside a transaction. Writes stay tenant-scoped.
+DROP POLICY IF EXISTS api_key_lookup ON "ApiKey";
+CREATE POLICY api_key_lookup ON "ApiKey" FOR SELECT
+  USING ("keyHash" = nullif(current_setting('app.api_key_hash', true), ''));
 
-REVOKE ALL ON FUNCTION app_api_key_tenant(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app_api_key_tenant(text) TO :"app_user";
+DROP POLICY IF EXISTS payment_intent_lookup ON "PaymentIntent";
+CREATE POLICY payment_intent_lookup ON "PaymentIntent" FOR SELECT
+  USING ("reference" = nullif(current_setting('app.payment_reference', true), ''));
 
-CREATE OR REPLACE FUNCTION app_payment_intent_tenant(p_ref text)
-RETURNS uuid
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT "tenantId" FROM "PaymentIntent" WHERE "reference" = p_ref LIMIT 1
-$$;
-REVOKE ALL ON FUNCTION app_payment_intent_tenant(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app_payment_intent_tenant(text) TO :"app_user";
+DROP POLICY IF EXISTS signature_request_lookup ON "SignatureRequest";
+CREATE POLICY signature_request_lookup ON "SignatureRequest" FOR SELECT
+  USING (id = nullif(current_setting('app.signature_request_id', true), '')::uuid);
 
-CREATE OR REPLACE FUNCTION app_signature_request_tenant(p_id uuid)
-RETURNS uuid
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT "tenantId" FROM "SignatureRequest" WHERE id = p_id LIMIT 1
-$$;
-REVOKE ALL ON FUNCTION app_signature_request_tenant(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app_signature_request_tenant(uuid) TO :"app_user";
+DROP POLICY IF EXISTS impersonation_lookup ON "ImpersonationSession";
+CREATE POLICY impersonation_lookup ON "ImpersonationSession" FOR SELECT
+  USING (id = nullif(current_setting('app.impersonation_id', true), '')::uuid);
 
-CREATE OR REPLACE FUNCTION app_impersonation_tenant(p_id uuid)
-RETURNS uuid
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT "tenantId" FROM "ImpersonationSession" WHERE id = p_id LIMIT 1
-$$;
-REVOKE ALL ON FUNCTION app_impersonation_tenant(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app_impersonation_tenant(uuid) TO :"app_user";
+DROP FUNCTION IF EXISTS app_api_key_tenant(text);
+DROP FUNCTION IF EXISTS app_payment_intent_tenant(text);
+DROP FUNCTION IF EXISTS app_signature_request_tenant(uuid);
+DROP FUNCTION IF EXISTS app_impersonation_tenant(uuid);
 
--- Resolve a user's own memberships before a tenant context exists (login).
-CREATE OR REPLACE FUNCTION app_user_memberships(uid uuid)
-RETURNS TABLE ("tenantId" uuid, role "Role", active boolean)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
-  SELECT "tenantId", role, active FROM "Membership" WHERE "userId" = uid AND active
-$$;
+-- Login must resolve a user's own memberships before a tenant is known.
+-- This policy allows SELECT only, and only for the user id set by the API
+-- inside a transaction. Writes remain tenant-scoped.
+DROP POLICY IF EXISTS membership_self_read ON "Membership";
+CREATE POLICY membership_self_read ON "Membership" FOR SELECT
+  USING ("userId" = nullif(current_setting('app.user_id', true), '')::uuid);
 
-REVOKE ALL ON FUNCTION app_user_memberships(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app_user_memberships(uuid) TO :"app_user";
+DROP FUNCTION IF EXISTS app_user_memberships(uuid);

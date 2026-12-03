@@ -2,7 +2,7 @@ import argon2 from "argon2";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Role, Tenant } from "@prisma/client";
 import { config } from "./config";
-import { prisma, withTenant } from "./tenant-db";
+import { prisma, withLookup, withTenant, withUser } from "./tenant-db";
 import { randomToken, safeEqual, sha256 } from "./crypto";
 import { permissionsFor, type Permission } from "./permissions";
 import { forbidden, unauthorized } from "./errors";
@@ -40,11 +40,14 @@ interface MembershipRow {
   active: boolean;
 }
 
-/** Membership is tenant-scoped; this SECURITY DEFINER function resolves a user's own rows. */
+/** Membership is tenant-scoped; the self-read RLS policy resolves a user's own rows. */
 export async function userMemberships(userId: string): Promise<MembershipRow[]> {
-  return prisma.$queryRaw<MembershipRow[]>`
-    SELECT "tenantId", role, active FROM app_user_memberships(${userId}::uuid)
-  `;
+  return withUser(userId, (tx) =>
+    tx.membership.findMany({
+      where: { userId, active: true },
+      select: { tenantId: true, role: true, active: true },
+    })
+  );
 }
 
 export async function createSession(
@@ -98,10 +101,17 @@ export async function resolveAuthToken(token: string): Promise<AuthContext | nul
 export async function resolveApiKey(rawKey: string): Promise<AuthContext | null> {
   if (!rawKey.startsWith("dl360_")) return null;
   const hash = sha256(rawKey);
-  const rows = await prisma.$queryRaw<{ tenant_id: string | null }[]>`
-    SELECT app_api_key_tenant(${hash}) AS tenant_id
-  `;
-  const tenantId = rows[0]?.tenant_id;
+  const tenantId = await withLookup("app.api_key_hash", hash, async (tx) => {
+    const key = await tx.apiKey.findFirst({
+      where: {
+        keyHash: hash,
+        revokedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      select: { tenantId: true },
+    });
+    return key?.tenantId ?? null;
+  });
   if (!tenantId) return null;
 
   return withTenant(tenantId, async (tx) => {
